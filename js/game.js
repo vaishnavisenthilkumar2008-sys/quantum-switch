@@ -1240,6 +1240,33 @@
     ctx.fillRect(0, 0, vpWidth, vpHeight);
   }
 
+  // Subtle ambient cyber dust particles (low opacity, non-distracting)
+  const AMBIENT_PARTICLES = Array.from({ length: 24 }, () => ({
+    x: Math.random() * VW,
+    y: Math.random() * VH,
+    r: 1 + Math.random() * 1.8,
+    speed: 12 + Math.random() * 20,
+    phase: Math.random() < 0.5 ? 0 : 1,
+    alpha: 0.12 + Math.random() * 0.18,
+  }));
+
+  function drawAmbientParticles() {
+    ctx.save();
+    for (const ap of AMBIENT_PARTICLES) {
+      ap.y -= ap.speed * 0.016;
+      if (ap.y < -10) {
+        ap.y = VH + 10;
+        ap.x = Math.random() * VW;
+      }
+      ctx.globalAlpha = ap.alpha;
+      ctx.fillStyle = phaseColor(ap.phase);
+      ctx.beginPath();
+      ctx.arc(ap.x, ap.y, ap.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawPerspectiveGrid() {
     const horizonY = 250;
     ctx.save();
@@ -1582,7 +1609,19 @@
       for (const which of ["a", "b"]) {
         const n = pair[which];
         const selected = which === "a" ? pair.aSelected : pair.bSelected;
+        const isTargetUnlinked = pair.id === state.targetPairId && !pair.linked && !selected;
         ctx.save();
+        // Subtle expanding beacon ring on unlinked target nodes to aid visibility
+        if (isTargetUnlinked) {
+          const wave = (t * 0.9) % 1;
+          ctx.strokeStyle = phaseColor(n.phase);
+          ctx.globalAlpha = (1 - wave) * 0.55;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(n.x, n.y - 10, 12 + wave * 20, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
         if (selected || pair.linked) {
           ctx.strokeStyle = phaseColor(n.phase);
           ctx.lineWidth = 2.5;
@@ -1643,6 +1682,7 @@
     }
 
     drawPerspectiveGrid();
+    drawAmbientParticles();
     drawDistantDevice();
 
     ctx.strokeStyle = CFG.COLORS.rail;
