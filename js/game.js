@@ -70,7 +70,9 @@
 
   const hud = document.getElementById("hud");
   const levelValueEl = document.getElementById("levelValue");
+  const progressLabelEl = document.getElementById("progressLabel");
   const progressValueEl = document.getElementById("progressValue");
+  const timerValueEl = document.getElementById("timerValue");
   const phaseBadge = document.getElementById("phaseBadge");
   const comboEl = document.getElementById("comboValue");
   const scoreEl = document.getElementById("scoreValue");
@@ -142,6 +144,7 @@
     score: 0,
     best: loadBestScore(),
     gatesPassed: 0,
+    elapsedTime: 0,
     combo: 1,
     speed: CFG.LEVELS[0].baseSpeed,
     spawnTimer: 1.0,
@@ -313,6 +316,7 @@
 
     state.score = 0;
     state.gatesPassed = 0;
+    state.elapsedTime = 0;
     state.combo = 1;
     state.speed = lvl.baseSpeed;
     state.spawnTimer = 0.85;
@@ -355,10 +359,24 @@
     updateHUD();
   }
 
+  function formatTime(seconds) {
+    const total = Math.max(0, Math.floor(seconds));
+    const mins = Math.floor(total / 60);
+    const secs = total % 60;
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+
   function updateHUD() {
     const lvl = getLevel();
     levelValueEl.textContent = String(lvl.id);
-    progressValueEl.textContent = `${state.gatesPassed}/${lvl.targetGates}`;
+    if (state.currentLevelIndex === 0) {
+      progressLabelEl.textContent = "OBJ";
+      progressValueEl.textContent = state.deviceState === "powered" ? "EXIT" : "0/1";
+    } else {
+      progressLabelEl.textContent = "GATES";
+      progressValueEl.textContent = `${state.gatesPassed}/${lvl.targetGates}`;
+    }
+    timerValueEl.textContent = formatTime(state.elapsedTime);
     scoreEl.textContent = String(state.score);
     menuBestValue.textContent = String(state.best);
     comboEl.textContent = `×${state.combo}`;
@@ -778,6 +796,10 @@
       }
       return;
     }
+
+    // Advance level timer strictly while playing (automatically pauses in paused/menu/end states)
+    state.elapsedTime += dt;
+    timerValueEl.textContent = formatTime(state.elapsedTime);
 
     const prevPlayerX = state.player.x;
     updatePlayerPhysics(dt);
