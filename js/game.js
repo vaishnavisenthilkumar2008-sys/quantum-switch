@@ -9,13 +9,35 @@
   const railYs = CFG.ARENA.railYs;
   const PLAYER_X = CFG.ARENA.playerX;
 
-  // Static cyber arena architecture in virtual coordinates
+  // Static & moving cyber arena architecture in virtual coordinates
   const PLATFORMS = [
     { x: 110, y: 492, w: 300, h: 36, accent: 0 },
-    { x: 460, y: 322, w: 310, h: 28, accent: 1 },
+    // Moving bridge section (activated on Level 2+)
+    {
+      x: 460, y: 322, w: 310, h: 28, accent: 1,
+      movable: true,
+      baseX: 460, baseY: 322,
+      targetX: 600, targetY: 322,
+      dx: 0, dy: 0,
+      cycleState: "idleA", // "idleA" | "warnA" | "moveToB" | "idleB" | "warnB" | "moveToA"
+      cycleTimer: 0,
+      warning: false,
+      dirLabel: "→",
+    },
     { x: 520, y: 492, w: 360, h: 34, accent: 0 },
     { x: 930, y: 492, w: 250, h: 36, accent: 1 },
-    { x: 890, y: 322, w: 220, h: 26, accent: 0 },
+    // Second vertical-moving pad (activated on Level 2+)
+    {
+      x: 890, y: 322, w: 220, h: 26, accent: 0,
+      movable: true,
+      baseX: 890, baseY: 322,
+      targetX: 890, targetY: 228,
+      dx: 0, dy: 0,
+      cycleState: "idleA",
+      cycleTimer: 0,
+      warning: false,
+      dirLabel: "↑",
+    },
   ];
 
   const PAIRED_NODES = [
@@ -343,6 +365,16 @@
       pair.beam = 0;
       pair.charged = false;
     }
+    for (const p of PLATFORMS) {
+      if (!p.movable) continue;
+      p.x = p.baseX;
+      p.y = p.baseY;
+      p.dx = 0;
+      p.dy = 0;
+      p.cycleState = "idleA";
+      p.cycleTimer = 0;
+      p.warning = false;
+    }
 
     state.player.x = PLAYER_X;
     state.player.y = 492 - CFG.PLAYER.radius;
@@ -445,6 +477,59 @@
     }
   }
 
+  function updateMovingPlatforms(dt) {
+    const active = state.currentLevelIndex >= 1; // Level 2+
+    const IDLE_TIME = 2.0;
+    const WARN_TIME = 1.0;
+    const MOVE_TIME = 1.4;
+
+    for (const p of PLATFORMS) {
+      if (!p.movable) continue;
+      p.dx = 0;
+      p.dy = 0;
+      p.warning = false;
+
+      if (!active) {
+        p.x = p.baseX;
+        p.y = p.baseY;
+        continue;
+      }
+
+      const prevX = p.x;
+      const prevY = p.y;
+      p.cycleTimer += dt;
+
+      if (p.cycleState === "idleA") {
+        if (p.cycleTimer >= IDLE_TIME) { p.cycleState = "warnA"; p.cycleTimer = 0; }
+      } else if (p.cycleState === "warnA") {
+        p.warning = true;
+        p.dirLabel = p.targetX !== p.baseX ? "→" : "↑";
+        if (p.cycleTimer >= WARN_TIME) { p.cycleState = "moveToB"; p.cycleTimer = 0; }
+      } else if (p.cycleState === "moveToB") {
+        const u = Math.min(1, p.cycleTimer / MOVE_TIME);
+        const ease = u * u * (3 - 2 * u); // smoothstep
+        p.x = p.baseX + (p.targetX - p.baseX) * ease;
+        p.y = p.baseY + (p.targetY - p.baseY) * ease;
+        if (u >= 1) { p.cycleState = "idleB"; p.cycleTimer = 0; }
+      } else if (p.cycleState === "idleB") {
+        if (p.cycleTimer >= IDLE_TIME) { p.cycleState = "warnB"; p.cycleTimer = 0; }
+      } else if (p.cycleState === "warnB") {
+        p.warning = true;
+        p.dirLabel = p.targetX !== p.baseX ? "←" : "↓";
+        if (p.cycleTimer >= WARN_TIME) { p.cycleState = "moveToA"; p.cycleTimer = 0; }
+      } else if (p.cycleState === "moveToA") {
+        const u = Math.min(1, p.cycleTimer / MOVE_TIME);
+        const ease = u * u * (3 - 2 * u);
+        p.x = p.targetX + (p.baseX - p.targetX) * ease;
+        p.y = p.targetY + (p.baseY - p.targetY) * ease;
+        if (u >= 1) { p.cycleState = "idleA"; p.cycleTimer = 0; }
+      }
+
+      p.dx = p.x - prevX;
+      p.dy = p.y - prevY;
+    }
+  }
+
   function updatePlayerPhysics(dt) {
     const p = state.player;
     const hw = CFG.PLAYER.width / 2;
@@ -452,6 +537,22 @@
     const EPS = 0.5;
     const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
     const control = p.onGround ? 1 : CFG.PLAYER.airControl;
+
+    // Carry player smoothly when standing on a moving platform
+    if (p.onGround) {
+      for (const plat of PLATFORMS) {
+        if (!plat.movable || (plat.dx === 0 && plat.dy === 0)) continue;
+        const onTop =
+          Math.abs(p.y + hh - plat.y) <= 4 &&
+          p.x + hw > plat.x + EPS &&
+          p.x - hw < plat.x + plat.w - EPS;
+        if (onTop) {
+          p.x += plat.dx;
+          p.y += plat.dy;
+          break;
+        }
+      }
+    }
 
     // Horizontal acceleration & friction
     if (moveDir !== 0) {
@@ -802,6 +903,7 @@
     timerValueEl.textContent = formatTime(state.elapsedTime);
 
     const prevPlayerX = state.player.x;
+    updateMovingPlatforms(dt);
     updatePlayerPhysics(dt);
     if (state.tutorial.active && state.tutorial.step === 0) {
       state.tutorial.movedDist += Math.abs(state.player.x - prevPlayerX);
@@ -1061,10 +1163,28 @@
   }
 
   function drawPlatforms() {
+    const showPaths = state.currentLevelIndex >= 1;
     for (const p of PLATFORMS) {
+      // Draw predictable movement path for moving platforms on Level 2+
+      if (p.movable && showPaths) {
+        ctx.save();
+        ctx.strokeStyle = p.warning ? "rgba(250, 204, 21, 0.7)" : "rgba(148, 163, 184, 0.28)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(p.baseX + p.w / 2, p.baseY + p.h / 2);
+        ctx.lineTo(p.targetX + p.w / 2, p.targetY + p.h / 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const warnFlash = p.warning && Math.floor(state.time * 8) % 2 === 0;
+      const neon = warnFlash ? "#facc15" : phaseColor(p.accent);
+      const glow = warnFlash ? "rgba(250, 204, 21, 0.65)" : phaseGlow(p.accent);
+
       ctx.save();
-      ctx.shadowColor = phaseGlow(p.accent);
-      ctx.shadowBlur = 24;
+      ctx.shadowColor = glow;
+      ctx.shadowBlur = warnFlash ? 28 : 24;
       ctx.fillStyle = CFG.COLORS.platformBody;
       ctx.beginPath();
       ctx.roundRect(p.x, p.y, p.w, p.h, 8);
@@ -1076,18 +1196,25 @@
       ctx.roundRect(p.x, p.y, p.w, 8, [8, 8, 2, 2]);
       ctx.fill();
 
-      ctx.strokeStyle = phaseColor(p.accent);
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = neon;
+      ctx.lineWidth = warnFlash ? 3 : 2;
       ctx.beginPath();
       ctx.moveTo(p.x + 8, p.y + 1);
       ctx.lineTo(p.x + p.w - 8, p.y + 1);
       ctx.stroke();
 
-      ctx.strokeStyle = CFG.COLORS.platformEdge;
+      ctx.strokeStyle = warnFlash ? "rgba(250, 204, 21, 0.8)" : CFG.COLORS.platformEdge;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.roundRect(p.x, p.y, p.w, p.h, 8);
       ctx.stroke();
+
+      if (p.warning && showPaths) {
+        ctx.font = "800 11px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#facc15";
+        ctx.fillText(`SHIFT ${p.dirLabel}`, p.x + p.w / 2, p.y - 8);
+      }
       ctx.restore();
     }
   }
