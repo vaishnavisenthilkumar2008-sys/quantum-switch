@@ -80,6 +80,28 @@
   const EXIT_PORTAL = { x: 1150, y: 492, w: 46, h: 74 };
   const FLOOR_Y = VH - 48;
 
+  // Predictable hazards (active on Level 2+, disabled on low-hazard Level 1)
+  const HAZARDS = [
+    // Static floor plasma spikes in the gap between spawn & mid deck
+    { type: "spikes", x: 430, y: FLOOR_Y - 18, w: 72, h: 18 },
+    // Pulsing vertical laser gate between mid deck & right platform
+    {
+      type: "laser",
+      x: 900, y: 382, w: 12, h: 110,
+      cycleTimer: 0,
+      mode: "safe", // "safe" | "warn" | "active"
+    },
+    // Sweeping vertical plasma orb along a predictable dashed rail
+    {
+      type: "orb",
+      x: 685, y: 320,
+      minY: 220, maxY: 440,
+      radius: 14,
+      speed: 85,
+      dir: 1,
+    },
+  ];
+
   // Held input flags for smooth horizontal movement & jump
   const keys = {
     left: false,
@@ -499,6 +521,135 @@
     }
   }
 
+  function updateHazards(dt) {
+    // Keep Level 1 completely low-hazard
+    if (state.currentLevelIndex === 0) return;
+
+    const px = state.player.x;
+    const py = state.player.y;
+    const hw = CFG.PLAYER.width / 2 - 4; // fair inset hitbox
+    const hh = CFG.PLAYER.height / 2 - 4;
+
+    for (const h of HAZARDS) {
+      if (h.type === "laser") {
+        h.cycleTimer += dt;
+        if (h.mode === "safe" && h.cycleTimer >= 1.8) {
+          h.mode = "warn";
+          h.cycleTimer = 0;
+        } else if (h.mode === "warn" && h.cycleTimer >= 0.9) {
+          h.mode = "active";
+          h.cycleTimer = 0;
+        } else if (h.mode === "active" && h.cycleTimer >= 1.4) {
+          h.mode = "safe";
+          h.cycleTimer = 0;
+        }
+
+        if (h.mode === "active") {
+          const hit =
+            px + hw > h.x - h.w / 2 + 2 &&
+            px - hw < h.x + h.w / 2 - 2 &&
+            py + hh > h.y &&
+            py - hh < h.y + h.h;
+          if (hit) {
+            triggerGameOver("hazard");
+            return;
+          }
+        }
+      } else if (h.type === "spikes") {
+        const hit =
+          px + hw > h.x + 6 &&
+          px - hw < h.x + h.w - 6 &&
+          py + hh > h.y + 4 &&
+          py - hh < h.y + h.h;
+        if (hit) {
+          triggerGameOver("hazard");
+          return;
+        }
+      } else if (h.type === "orb") {
+        h.y += h.dir * h.speed * dt;
+        if (h.y >= h.maxY) { h.y = h.maxY; h.dir = -1; }
+        if (h.y <= h.minY) { h.y = h.minY; h.dir = 1; }
+
+        const dist = Math.hypot(px - h.x, py - h.y);
+        if (dist < h.radius + Math.min(hw, hh) - 2) {
+          triggerGameOver("hazard");
+          return;
+        }
+      }
+    }
+  }
+
+  function drawHazards() {
+    if (state.currentLevelIndex === 0) return;
+
+    for (const h of HAZARDS) {
+      ctx.save();
+      if (h.type === "spikes") {
+        const count = 4;
+        const sw = h.w / count;
+        ctx.shadowColor = "rgba(244, 63, 94, 0.7)";
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = "#f43f5e";
+        for (let i = 0; i < count; i++) {
+          const sx = h.x + i * sw;
+          ctx.beginPath();
+          ctx.moveTo(sx, h.y + h.h);
+          ctx.lineTo(sx + sw / 2, h.y);
+          ctx.lineTo(sx + sw, h.y + h.h);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (h.type === "laser") {
+        // Emitter caps
+        ctx.fillStyle = "#334155";
+        ctx.fillRect(h.x - 10, h.y - 6, 20, 8);
+        ctx.fillRect(h.x - 10, h.y + h.h - 2, 20, 8);
+
+        if (h.mode === "warn") {
+          const blink = Math.floor(state.time * 12) % 2 === 0;
+          ctx.strokeStyle = blink ? "#facc15" : "rgba(250, 204, 21, 0.4)";
+          ctx.lineWidth = 3;
+          ctx.setLineDash([6, 6]);
+          ctx.beginPath();
+          ctx.moveTo(h.x, h.y);
+          ctx.lineTo(h.x, h.y + h.h);
+          ctx.stroke();
+        } else if (h.mode === "active") {
+          ctx.shadowColor = "rgba(244, 63, 94, 0.9)";
+          ctx.shadowBlur = 20;
+          ctx.fillStyle = "#f43f5e";
+          ctx.fillRect(h.x - h.w / 2, h.y, h.w, h.h);
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(h.x - 2, h.y, 4, h.h);
+        }
+      } else if (h.type === "orb") {
+        // Predictable path guide
+        ctx.strokeStyle = "rgba(244, 63, 94, 0.28)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(h.x, h.minY);
+        ctx.lineTo(h.x, h.maxY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.shadowColor = "rgba(244, 63, 94, 0.85)";
+        ctx.shadowBlur = 18;
+        ctx.fillStyle = "#f43f5e";
+        ctx.beginPath();
+        ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "#ffe4e6";
+        ctx.beginPath();
+        ctx.arc(h.x - 3, h.y - 3, h.radius * 0.35, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
   function updateMovingPlatforms(dt) {
     const active = state.currentLevelIndex >= 1; // Level 2+
     const IDLE_TIME = 2.0;
@@ -879,6 +1030,9 @@
     if (reason === "timeout") {
       gameOverTitleEl.innerHTML = `<span class="c1">TIME EXPIRED</span>`;
       gameOverSubtitleEl.textContent = "Time ran out before stabilizing the level.";
+    } else if (reason === "hazard") {
+      gameOverTitleEl.innerHTML = `<span class="c1">HAZARD HIT</span>`;
+      gameOverSubtitleEl.textContent = "Contacted an active plasma hazard. Watch for warning flickers.";
     } else {
       gameOverTitleEl.innerHTML = `<span class="c1">DECOHERENCE</span>`;
       gameOverSubtitleEl.textContent = "Opposite quantum phase collided with the gate.";
@@ -966,6 +1120,8 @@
     const prevPlayerX = state.player.x;
     updateMovingPlatforms(dt);
     updatePlayerPhysics(dt);
+    updateHazards(dt);
+    if (state.mode !== "playing") return;
     if (state.tutorial.active && state.tutorial.step === 0) {
       state.tutorial.movedDist += Math.abs(state.player.x - prevPlayerX);
     }
@@ -1516,6 +1672,7 @@
 
     drawPlayerSpawn();
     drawPairedNodes();
+    drawHazards();
     drawExitPortal();
 
     for (const o of state.orbs) {
