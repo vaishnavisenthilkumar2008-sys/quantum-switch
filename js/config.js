@@ -40,7 +40,7 @@ window.QuantumConfig = {
     airControl: 0.72,
     gravity: 1650,
     maxFallSpeed: 980,
-    jumpVelocity: -640,
+    jumpVelocity: -825,   // ~206px peak height to easily clear the 170px gap (492 -> 322)
     railLerpSpeed: 16,
     trailLength: 18,
   },

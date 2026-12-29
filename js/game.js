@@ -235,6 +235,8 @@
       vx: 0,
       vy: 0,
       onGround: true,
+      coyoteTimer: 0,
+      jumpBufferTimer: 0,
       rail: 1,
       phase: 0,
       pulse: 0,
@@ -450,6 +452,8 @@
     state.player.vx = 0;
     state.player.vy = 0;
     state.player.onGround = true;
+    state.player.coyoteTimer = 0;
+    state.player.jumpBufferTimer = 0;
     state.player.rail = 1;
     state.player.phase = 0;
     state.player.pulse = 1;
@@ -536,21 +540,27 @@
 
   function jump() {
     if (state.mode !== "playing") return;
-    if (state.player.onGround) {
-      state.player.vy = CFG.PLAYER.jumpVelocity;
-      state.player.onGround = false;
-      Audio.playJump();
-      if (state.tutorial.active && state.tutorial.step === 1) {
-        state.tutorial.jumped = true;
-      }
-      spawnBurst(
-        state.player.x,
-        state.player.y + CFG.PLAYER.radius,
-        phaseColor(state.player.phase),
-        6,
-        100
-      );
+    // Buffer the jump input so pressing slightly before landing still triggers smoothly
+    state.player.jumpBufferTimer = 0.12;
+  }
+
+  function executeJump() {
+    const p = state.player;
+    p.vy = CFG.PLAYER.jumpVelocity;
+    p.onGround = false;
+    p.coyoteTimer = 0;
+    p.jumpBufferTimer = 0;
+    Audio.playJump();
+    if (state.tutorial.active && state.tutorial.step === 1) {
+      state.tutorial.jumped = true;
     }
+    spawnBurst(
+      p.x,
+      p.y + CFG.PLAYER.radius,
+      phaseColor(p.phase),
+      6,
+      100
+    );
   }
 
   function updateHazards(dt) {
@@ -837,6 +847,20 @@
     }
 
     p.onGround = landed;
+
+    // Coyote time & jump buffer for crisp, reliable platform jumps
+    if (p.onGround) {
+      p.coyoteTimer = 0.1;
+    } else {
+      p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
+    }
+
+    if (p.jumpBufferTimer > 0) {
+      p.jumpBufferTimer = Math.max(0, p.jumpBufferTimer - dt);
+      if (p.coyoteTimer > 0) {
+        executeJump();
+      }
+    }
   }
 
   function activateNode(pair, which) {
