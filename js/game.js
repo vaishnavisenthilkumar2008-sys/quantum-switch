@@ -174,6 +174,13 @@
   const gameOverLevelsBtn = document.getElementById("gameOverLevelsBtn");
   const gameOverMenuBtn = document.getElementById("gameOverMenuBtn");
 
+  // Touch controls
+  const touchControls = document.getElementById("touchControls");
+  const touchLeft = document.getElementById("touchLeft");
+  const touchRight = document.getElementById("touchRight");
+  const touchAction = document.getElementById("touchAction");
+  const touchJump = document.getElementById("touchJump");
+
   // Viewport transform
   let vpWidth = 0;
   let vpHeight = 0;
@@ -308,6 +315,7 @@
     completeOverlay.classList.toggle("visible", m === "level-complete");
     gameOverOverlay.classList.toggle("visible", m === "gameover");
     hud.classList.toggle("hidden", m !== "playing" && m !== "paused");
+    if (touchControls) touchControls.classList.toggle("hidden", m !== "playing");
   }
 
   function syncAudioUI() {
@@ -2043,6 +2051,47 @@
     Audio.playClick();
     openMenu("home");
   });
+
+  // Touch control bindings
+  function bindHold(el, keyName) {
+    if (!el) return;
+    const down = (e) => {
+      e.preventDefault();
+      Audio.unlock();
+      keys[keyName] = true;
+      el.classList.add("active");
+    };
+    const up = (e) => {
+      e.preventDefault();
+      keys[keyName] = false;
+      el.classList.remove("active");
+    };
+    el.addEventListener("pointerdown", down);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+    el.addEventListener("pointerleave", up);
+  }
+
+  bindHold(touchLeft, "left");
+  bindHold(touchRight, "right");
+
+  if (touchJump) {
+    touchJump.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      Audio.unlock();
+      jump();
+    });
+  }
+
+  if (touchAction) {
+    touchAction.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      Audio.unlock();
+      if (!tryActivateNearbyNode()) {
+        switchPhase();
+      }
+    });
+  }
 
   // Canvas & keyboard input
   canvas.addEventListener("pointerdown", (e) => {
