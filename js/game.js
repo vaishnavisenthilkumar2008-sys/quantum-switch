@@ -152,6 +152,13 @@
     devicePointsAwarded: false,
     targetPairId: 1,
     feedback: { text: "", color: "#f43f5e", timer: 0 },
+    tutorial: {
+      active: false,
+      step: 0,       // 0..3 active, 4 = complete
+      movedDist: 0,
+      jumped: false,
+      doneTimer: 0,
+    },
     time: 0,
     lastFrame: 0,
     transition: {
@@ -315,6 +322,11 @@
     state.devicePointsAwarded = false;
     state.targetPairId = ((state.currentLevelIndex) % PAIRED_NODES.length) + 1;
     state.feedback.timer = 0;
+    state.tutorial.active = state.currentLevelIndex === 0;
+    state.tutorial.step = 0;
+    state.tutorial.movedDist = 0;
+    state.tutorial.jumped = false;
+    state.tutorial.doneTimer = 0;
     state.gates = [];
     state.orbs = [];
     state.particles = [];
@@ -401,6 +413,9 @@
     if (state.player.onGround) {
       state.player.vy = CFG.PLAYER.jumpVelocity;
       state.player.onGround = false;
+      if (state.tutorial.active && state.tutorial.step === 1) {
+        state.tutorial.jumped = true;
+      }
       spawnBurst(
         state.player.x,
         state.player.y + CFG.PLAYER.radius,
@@ -565,6 +580,34 @@
       return true;
     }
     return false;
+  }
+
+  function updateTutorial(dt) {
+    const tut = state.tutorial;
+    if (!tut.active) return;
+
+    if (tut.step === 0 && tut.movedDist >= 40) {
+      tut.step = 1;
+    } else if (tut.step === 1 && tut.jumped) {
+      tut.step = 2;
+    } else if (tut.step === 2) {
+      const targetPair = PAIRED_NODES.find((p) => p.id === state.targetPairId);
+      if (targetPair && (targetPair.aSelected || targetPair.bSelected || targetPair.linked)) {
+        tut.step = targetPair.linked ? 4 : 3;
+        if (tut.step === 4) tut.doneTimer = 2.6;
+      }
+    } else if (tut.step === 3) {
+      const targetPair = PAIRED_NODES.find((p) => p.id === state.targetPairId);
+      if (targetPair && targetPair.linked) {
+        tut.step = 4;
+        tut.doneTimer = 2.6;
+      }
+    } else if (tut.step === 4) {
+      tut.doneTimer -= dt;
+      if (tut.doneTimer <= 0) {
+        tut.active = false;
+      }
+    }
   }
 
   function updatePairedNodes(dt) {
@@ -735,8 +778,13 @@
       return;
     }
 
+    const prevPlayerX = state.player.x;
     updatePlayerPhysics(dt);
+    if (state.tutorial.active && state.tutorial.step === 0) {
+      state.tutorial.movedDist += Math.abs(state.player.x - prevPlayerX);
+    }
     updatePairedNodes(dt);
+    updateTutorial(dt);
 
     const lvl = getLevel();
     state.speed = Math.min(lvl.maxSpeed, state.speed + lvl.speedAccel * dt);
@@ -1321,6 +1369,56 @@
       ctx.stroke();
       ctx.fillStyle = state.feedback.color;
       ctx.fillText(state.feedback.text, vpWidth / 2, by + 23);
+      ctx.restore();
+    }
+
+    // Level 1 Tutorial prompt (one simple instruction at a time + progress)
+    if (state.mode === "playing" && state.tutorial.active) {
+      const tut = state.tutorial;
+      const steps = [
+        "Use A / D or ← / → to move",
+        "Press SPACE to jump",
+        `Click or press E on an N${state.targetPairId} node`,
+        `Activate the matching N${state.targetPairId} node to power the Core`,
+        "Tutorial Complete!",
+      ];
+      const msg = steps[Math.min(tut.step, steps.length - 1)];
+      const badge = tut.step < 4 ? `STEP ${tut.step + 1}/4` : "DONE";
+      const accent = tut.step < 4 ? CFG.COLORS.phase0 : "#4ade80";
+
+      ctx.save();
+      ctx.font = "800 13px system-ui, sans-serif";
+      const badgeW = ctx.measureText(badge).width + 18;
+      ctx.font = "700 14px system-ui, sans-serif";
+      const msgW = ctx.measureText(msg).width;
+      const pad = 16;
+      const bw = badgeW + msgW + pad * 2 + 12;
+      const bx = (vpWidth - bw) / 2;
+      const by = vpHeight - 62;
+
+      ctx.fillStyle = "rgba(8, 12, 26, 0.88)";
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, 40, 12);
+      ctx.fill();
+      ctx.stroke();
+
+      // Step progress pill
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.roundRect(bx + 10, by + 9, badgeW, 22, 999);
+      ctx.fill();
+      ctx.fillStyle = "#050711";
+      ctx.font = "800 11px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(badge, bx + 10 + badgeW / 2, by + 24);
+
+      // Single instruction text
+      ctx.fillStyle = "#f1f5f9";
+      ctx.font = "700 14px system-ui, sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(msg, bx + 10 + badgeW + 12, by + 25);
       ctx.restore();
     }
 
