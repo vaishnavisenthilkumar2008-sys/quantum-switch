@@ -31,7 +31,16 @@ window.QuantumConfig = {
   },
 
   PLAYER: {
+    width: 34,
+    height: 34,
     radius: 17,
+    moveSpeed: 390,
+    accel: 2400,
+    friction: 2000,
+    airControl: 0.72,
+    gravity: 1650,
+    maxFallSpeed: 980,
+    jumpVelocity: -640,
     railLerpSpeed: 16,
     trailLength: 18,
   },

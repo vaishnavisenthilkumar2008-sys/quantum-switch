@@ -25,6 +25,13 @@
   ];
 
   const DISTANT_DEVICE = { x: 980, y: 195, baseRadius: 72 };
+  const FLOOR_Y = VH - 48;
+
+  // Held input flags for smooth horizontal movement & jump
+  const keys = {
+    left: false,
+    right: false,
+  };
 
   // DOM Elements
   const canvas = document.getElementById("gameCanvas");
@@ -122,7 +129,10 @@
     },
     player: {
       x: PLAYER_X,
-      y: railYs[1],
+      y: 492 - CFG.PLAYER.radius,
+      vx: 0,
+      vy: 0,
+      onGround: true,
       rail: 1,
       phase: 0,
       pulse: 0,
@@ -270,11 +280,16 @@
     state.particles = [];
 
     state.player.x = PLAYER_X;
+    state.player.y = 492 - CFG.PLAYER.radius;
+    state.player.vx = 0;
+    state.player.vy = 0;
+    state.player.onGround = true;
     state.player.rail = 1;
-    state.player.y = railYs[1];
     state.player.phase = 0;
     state.player.pulse = 1;
     state.player.trail = [];
+    keys.left = false;
+    keys.right = false;
 
     updateHUD();
   }
@@ -333,11 +348,94 @@
     updateHUD();
   }
 
-  function shiftRail(targetRail) {
+  function jump() {
     if (state.mode !== "playing") return;
-    if (state.player.rail !== targetRail) {
-      state.player.rail = targetRail;
-      spawnBurst(state.player.x, state.player.y, phaseColor(state.player.phase), 6, 85);
+    if (state.player.onGround) {
+      state.player.vy = CFG.PLAYER.jumpVelocity;
+      state.player.onGround = false;
+      spawnBurst(
+        state.player.x,
+        state.player.y + CFG.PLAYER.radius,
+        phaseColor(state.player.phase),
+        6,
+        100
+      );
+    }
+  }
+
+  function updatePlayerPhysics(dt) {
+    const p = state.player;
+    const hw = CFG.PLAYER.width / 2;
+    const hh = CFG.PLAYER.height / 2;
+    const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    const control = p.onGround ? 1 : CFG.PLAYER.airControl;
+
+    // Horizontal acceleration & friction
+    if (moveDir !== 0) {
+      p.vx += moveDir * CFG.PLAYER.accel * control * dt;
+      if (Math.abs(p.vx) > CFG.PLAYER.moveSpeed) {
+        p.vx = Math.sign(p.vx) * CFG.PLAYER.moveSpeed;
+      }
+    } else {
+      const decel = CFG.PLAYER.friction * control * dt;
+      if (Math.abs(p.vx) <= decel) {
+        p.vx = 0;
+      } else {
+        p.vx -= Math.sign(p.vx) * decel;
+      }
+    }
+
+    // Horizontal move + solid platform collision (X axis)
+    p.x += p.vx * dt;
+    for (const plat of PLATFORMS) {
+      const overlapY = p.y + hh > plat.y && p.y - hh < plat.y + plat.h;
+      if (!overlapY) continue;
+      if (p.vx > 0 && p.x + hw > plat.x && p.x - hw < plat.x) {
+        p.x = plat.x - hw;
+        p.vx = 0;
+      } else if (p.vx < 0 && p.x - hw < plat.x + plat.w && p.x + hw > plat.x + plat.w) {
+        p.x = plat.x + plat.w + hw;
+        p.vx = 0;
+      }
+    }
+
+    // Keep player inside horizontal arena bounds
+    if (p.x - hw < 0) {
+      p.x = hw;
+      p.vx = 0;
+    } else if (p.x + hw > VW) {
+      p.x = VW - hw;
+      p.vx = 0;
+    }
+
+    // Gravity
+    p.vy = Math.min(CFG.PLAYER.maxFallSpeed, p.vy + CFG.PLAYER.gravity * dt);
+    p.onGround = false;
+
+    // Vertical move + solid platform collision (Y axis)
+    p.y += p.vy * dt;
+    for (const plat of PLATFORMS) {
+      const overlapX = p.x + hw > plat.x && p.x - hw < plat.x + plat.w;
+      if (!overlapX) continue;
+      if (p.vy >= 0 && p.y + hh > plat.y && p.y - hh < plat.y) {
+        p.y = plat.y - hh;
+        p.vy = 0;
+        p.onGround = true;
+      } else if (p.vy < 0 && p.y - hh < plat.y + plat.h && p.y + hh > plat.y + plat.h) {
+        p.y = plat.y + plat.h + hh;
+        p.vy = 0;
+      }
+    }
+
+    // Arena ceiling & solid ground floor
+    if (p.y - hh < 0) {
+      p.y = hh;
+      p.vy = 0;
+    }
+    if (p.y + hh >= FLOOR_Y) {
+      p.y = FLOOR_Y - hh;
+      p.vy = 0;
+      p.onGround = true;
     }
   }
 
@@ -461,17 +559,17 @@
 
     const bgSpeed = state.mode === "playing" ? state.speed : 48;
     state.gridOffset = (state.gridOffset + bgSpeed * dt) % 80;
-
-    const targetY = railYs[state.player.rail];
-    state.player.y += (targetY - state.player.y) * Math.min(1, CFG.PLAYER.railLerpSpeed * dt);
     state.player.pulse = Math.max(0, state.player.pulse - dt * 3.4);
 
     if (state.mode !== "playing") {
       if (state.mode === "menu") {
-        state.player.y = railYs[1] + Math.sin(state.time * 2.4) * 7;
+        state.player.x = PLAYER_X;
+        state.player.y = 492 - CFG.PLAYER.radius + Math.sin(state.time * 2.4) * 4;
       }
       return;
     }
+
+    updatePlayerPhysics(dt);
 
     const lvl = getLevel();
     state.speed = Math.min(lvl.maxSpeed, state.speed + lvl.speedAccel * dt);
@@ -797,6 +895,21 @@
     }
 
     drawPlatforms();
+
+    // Solid cyber arena floor
+    ctx.save();
+    ctx.fillStyle = CFG.COLORS.platformBody;
+    ctx.fillRect(0, FLOOR_Y, VW, VH - FLOOR_Y);
+    ctx.strokeStyle = CFG.COLORS.phase0;
+    ctx.shadowColor = CFG.COLORS.phase0Glow;
+    ctx.shadowBlur = 12;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, FLOOR_Y);
+    ctx.lineTo(VW, FLOOR_Y);
+    ctx.stroke();
+    ctx.restore();
+
     drawPlayerSpawn();
     drawPairedNodes();
 
@@ -1061,6 +1174,11 @@
     if (state.mode === "playing") switchPhase();
   });
 
+  window.addEventListener("blur", () => {
+    keys.left = false;
+    keys.right = false;
+  });
+
   window.addEventListener("keydown", (e) => {
     if (e.code === "Escape" || e.code === "KeyP") {
       if (state.mode === "playing") pauseGame();
@@ -1073,18 +1191,29 @@
       syncAudioUI();
       return;
     }
-    if (e.code === "Space" || e.code === "ShiftLeft" || e.code === "ShiftRight") {
+    if (e.code === "ArrowLeft" || e.code === "KeyA") {
+      e.preventDefault();
+      keys.left = true;
+    } else if (e.code === "ArrowRight" || e.code === "KeyD") {
+      e.preventDefault();
+      keys.right = true;
+    } else if (e.code === "ArrowUp" || e.code === "KeyW") {
+      e.preventDefault();
+      jump();
+    } else if (e.code === "Space" || e.code === "ShiftLeft" || e.code === "ShiftRight") {
       e.preventDefault();
       Audio.unlock();
       if (state.mode === "playing") {
         switchPhase();
       }
-    } else if (e.code === "ArrowUp" || e.code === "KeyW") {
-      e.preventDefault();
-      shiftRail(0);
-    } else if (e.code === "ArrowDown" || e.code === "KeyS") {
-      e.preventDefault();
-      shiftRail(1);
+    }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (e.code === "ArrowLeft" || e.code === "KeyA") {
+      keys.left = false;
+    } else if (e.code === "ArrowRight" || e.code === "KeyD") {
+      keys.right = false;
     }
   });
 
