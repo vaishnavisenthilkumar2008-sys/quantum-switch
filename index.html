@@ -10,46 +10,137 @@
   <main class="app-shell">
     <canvas id="gameCanvas" aria-label="Quantum Switch game canvas"></canvas>
 
-    <!-- Minimal top HUD -->
-    <header class="hud" aria-live="polite">
+    <!-- Readable Top HUD (shown during playing / paused) -->
+    <header id="hud" class="hud hidden" aria-live="polite">
       <div class="hud-group">
-        <span class="hud-label">SCORE</span>
-        <span id="scoreValue" class="hud-value">0</span>
+        <span class="hud-label">LVL</span>
+        <span id="levelValue" class="hud-value accent">1</span>
+        <span class="hud-sep">|</span>
+        <span class="hud-label">GATES</span>
+        <span id="progressValue" class="hud-value">0/8</span>
       </div>
+
       <div class="hud-group center">
         <span id="phaseBadge" class="phase-badge phase-0">|0⟩</span>
         <span id="comboValue" class="hud-combo">×1</span>
       </div>
+
       <div class="hud-group right">
-        <span class="hud-label">BEST</span>
-        <span id="bestValue" class="hud-value">0</span>
-        <button id="muteBtn" class="icon-btn" type="button" aria-label="Toggle sound" title="Toggle sound">
-          🔊
-        </button>
+        <span class="hud-label">SCORE</span>
+        <span id="scoreValue" class="hud-value">0</span>
+        <button id="muteBtn" class="icon-btn" type="button" aria-label="Toggle sound" title="Toggle sound">🔊</button>
+        <button id="pauseBtn" class="icon-btn" type="button" aria-label="Pause game" title="Pause (Esc / P)">⏸</button>
       </div>
     </header>
 
-    <!-- Start / Game Over Overlay -->
-    <section id="overlay" class="overlay visible" aria-modal="true" role="dialog">
+    <!-- Main Menu Overlay -->
+    <section id="menuOverlay" class="overlay visible" aria-modal="true" role="dialog">
       <div class="overlay-card">
-        <h1 id="overlayTitle" class="title">
+        <h1 class="title">
           <span class="c0">QUANTUM</span> <span class="c1">SWITCH</span>
         </h1>
-        <p id="overlaySubtitle" class="subtitle">
-          Match your quantum state to phase through oncoming gates.
-        </p>
+        <p class="subtitle">Match your quantum state to phase through oncoming gates.</p>
 
-        <div id="finalStats" class="final-stats hidden">
-          <div><span class="stat-label">SCORE</span><strong id="finalScore">0</strong></div>
-          <div><span class="stat-label">BEST</span><strong id="finalBest">0</strong></div>
-          <div><span class="stat-label">GATES</span><strong id="finalGates">0</strong></div>
+        <!-- Primary Menu Buttons -->
+        <div id="menuHome" class="menu-stack">
+          <button id="playBtn" class="primary-btn" type="button">PLAY</button>
+          <button id="levelSelectBtn" class="secondary-btn" type="button">LEVEL SELECT</button>
+          <div class="menu-row">
+            <button id="controlsBtn" class="secondary-btn" type="button">CONTROLS</button>
+            <button id="soundBtn" class="secondary-btn" type="button">SOUND</button>
+          </div>
+          <p class="best-line">BEST SCORE: <strong id="menuBestValue">0</strong></p>
         </div>
 
-        <button id="startBtn" class="primary-btn" type="button">PLAY</button>
+        <!-- Level Select Panel -->
+        <div id="menuLevels" class="subpanel hidden">
+          <h2 class="subpanel-title">LEVEL SELECT</h2>
+          <div id="levelGrid" class="level-grid"></div>
+          <button id="levelsBackBtn" class="secondary-btn full" type="button">BACK</button>
+        </div>
 
-        <div class="controls-hint">
-          <span><kbd>SPACE</kbd> / Click / Tap: Switch Phase</span>
-          <span><kbd>↑</kbd> <kbd>↓</kbd> or <kbd>W</kbd> <kbd>S</kbd>: Shift Rail</span>
+        <!-- Controls Panel -->
+        <div id="menuControls" class="subpanel hidden">
+          <h2 class="subpanel-title">CONTROLS</h2>
+          <ul class="controls-list">
+            <li><span>Switch Phase (|0⟩ ↔ |1⟩)</span><span><kbd>SPACE</kbd> / <kbd>SHIFT</kbd> / Tap</span></li>
+            <li><span>Shift to Top Rail</span><span><kbd>↑</kbd> / <kbd>W</kbd></span></li>
+            <li><span>Shift to Bottom Rail</span><span><kbd>↓</kbd> / <kbd>S</kbd></span></li>
+            <li><span>Pause / Resume</span><span><kbd>ESC</kbd> / <kbd>P</kbd></span></li>
+            <li><span>Mute / Unmute</span><span><kbd>M</kbd></span></li>
+          </ul>
+          <button id="controlsBackBtn" class="secondary-btn full" type="button">BACK</button>
+        </div>
+
+        <!-- Sound Options Panel -->
+        <div id="menuSound" class="subpanel hidden">
+          <h2 class="subpanel-title">SOUND OPTIONS</h2>
+          <div class="sound-row">
+            <span>Audio Output</span>
+            <button id="soundToggleBtn" class="pill-btn on" type="button">ON</button>
+          </div>
+          <label class="sound-slider-row" for="volumeSlider">
+            <span>Master Volume: <strong id="volumeValue">80%</strong></span>
+            <input id="volumeSlider" type="range" min="0" max="100" value="80">
+          </label>
+          <div class="menu-row">
+            <button id="testSfxBtn" class="secondary-btn" type="button">TEST SFX</button>
+            <button id="soundBackBtn" class="secondary-btn" type="button">BACK</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Paused Overlay -->
+    <section id="pausedOverlay" class="overlay" aria-modal="true" role="dialog">
+      <div class="overlay-card compact">
+        <h2 class="title small"><span class="c0">PAUSED</span></h2>
+        <p class="subtitle">Level <span id="pausedLevelLabel">1</span></p>
+        <div class="menu-stack">
+          <button id="resumeBtn" class="primary-btn" type="button">RESUME</button>
+          <button id="pauseRestartBtn" class="secondary-btn" type="button">RESTART</button>
+          <button id="pauseLevelsBtn" class="secondary-btn" type="button">LEVEL SELECT</button>
+          <button id="pauseMenuBtn" class="secondary-btn" type="button">MAIN MENU</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Level Complete Overlay -->
+    <section id="completeOverlay" class="overlay" aria-modal="true" role="dialog">
+      <div class="overlay-card">
+        <h2 class="title small"><span class="c0">LEVEL</span> <span class="c1">COMPLETE</span></h2>
+        <p id="completeSubtitle" class="subtitle">Quantum relay synchronized.</p>
+        <div class="final-stats">
+          <div><span class="stat-label">SCORE</span><strong id="completeScore">0</strong></div>
+          <div><span class="stat-label">GATES</span><strong id="completeGates">0</strong></div>
+          <div><span class="stat-label">BEST</span><strong id="completeBest">0</strong></div>
+        </div>
+        <div class="menu-stack">
+          <button id="nextLevelBtn" class="primary-btn" type="button">NEXT LEVEL</button>
+          <div class="menu-row">
+            <button id="completeReplayBtn" class="secondary-btn" type="button">REPLAY</button>
+            <button id="completeMenuBtn" class="secondary-btn" type="button">MAIN MENU</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Game Over Overlay -->
+    <section id="gameOverOverlay" class="overlay" aria-modal="true" role="dialog">
+      <div class="overlay-card">
+        <h2 class="title small"><span class="c1">DECOHERENCE</span></h2>
+        <p class="subtitle">Opposite quantum phase collided with the gate.</p>
+        <div class="final-stats">
+          <div><span class="stat-label">SCORE</span><strong id="finalScore">0</strong></div>
+          <div><span class="stat-label">GATES</span><strong id="finalGates">0</strong></div>
+          <div><span class="stat-label">BEST</span><strong id="finalBest">0</strong></div>
+        </div>
+        <div class="menu-stack">
+          <button id="retryBtn" class="primary-btn" type="button">RETRY</button>
+          <div class="menu-row">
+            <button id="gameOverLevelsBtn" class="secondary-btn" type="button">LEVELS</button>
+            <button id="gameOverMenuBtn" class="secondary-btn" type="button">MAIN MENU</button>
+          </div>
         </div>
       </div>
     </section>

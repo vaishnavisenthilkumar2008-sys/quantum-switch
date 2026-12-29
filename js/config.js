@@ -1,8 +1,9 @@
-// Game configuration and tunable constants for the Dark Cyber Arena
+// Game configuration, arena layout, and level definitions
 window.QuantumConfig = {
   STORAGE_KEY: "quantum_switch_best_score",
+  PROGRESS_KEY: "quantum_switch_completed_levels",
+  AUDIO_KEY: "quantum_switch_audio_settings",
 
-  // Virtual scene coordinates scaled cleanly to any desktop or mobile viewport
   ARENA: {
     width: 1280,
     height: 720,
@@ -36,12 +37,7 @@ window.QuantumConfig = {
   },
 
   WORLD: {
-    baseSpeed: 310,
-    maxSpeed: 640,
-    speedAccel: 8,
     gateWidth: 22,
-    minSpawnInterval: 0.72,
-    maxSpawnInterval: 1.45,
     orbRadius: 10,
     orbChance: 0.65,
   },
@@ -49,7 +45,15 @@ window.QuantumConfig = {
   POINTS: {
     gateBase: 10,
     orbBonus: 25,
-    comboStep: 5,
+    comboStep: 4,
     maxCombo: 8,
   },
+
+  LEVELS: [
+    { id: 1, name: "Calibration", targetGates: 8,  baseSpeed: 290, maxSpeed: 370, speedAccel: 6,  minInterval: 1.05, maxInterval: 1.45 },
+    { id: 2, name: "Phase Drift", targetGates: 12, baseSpeed: 330, maxSpeed: 430, speedAccel: 7,  minInterval: 0.92, maxInterval: 1.32 },
+    { id: 3, name: "Dual Relay",  targetGates: 16, baseSpeed: 370, maxSpeed: 490, speedAccel: 8,  minInterval: 0.84, maxInterval: 1.20 },
+    { id: 4, name: "Flux Surge",  targetGates: 20, baseSpeed: 410, maxSpeed: 560, speedAccel: 9,  minInterval: 0.76, maxInterval: 1.08 },
+    { id: 5, name: "Singularity", targetGates: 25, baseSpeed: 455, maxSpeed: 640, speedAccel: 10, minInterval: 0.68, maxInterval: 0.96 },
+  ],
 };

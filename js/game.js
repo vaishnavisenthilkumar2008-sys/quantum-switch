@@ -1,4 +1,4 @@
-// Quantum Switch - Dark Cyber Arena renderer, virtual scaling, and game loop
+// Quantum Switch - Dark Cyber Arena, full state machine, menus, and game loop
 (() => {
   const CFG = window.QuantumConfig;
   const Audio = window.QuantumAudio;
@@ -11,61 +11,84 @@
 
   // Static cyber arena architecture in virtual coordinates
   const PLATFORMS = [
-    // Left spawn platform
     { x: 110, y: 492, w: 300, h: 36, accent: 0 },
-    // Mid-arena upper bridge
     { x: 460, y: 322, w: 310, h: 28, accent: 1 },
-    // Mid-arena lower deck
     { x: 520, y: 492, w: 360, h: 34, accent: 0 },
-    // Right conduit platform
     { x: 930, y: 492, w: 250, h: 36, accent: 1 },
-    // Right elevated pad
     { x: 890, y: 322, w: 220, h: 26, accent: 0 },
   ];
 
-  // Paired quantum nodes anchored to the arena platforms
   const PAIRED_NODES = [
-    {
-      a: { x: 170, y: 492, phase: 0 },
-      b: { x: 520, y: 322, phase: 1 },
-    },
-    {
-      a: { x: 710, y: 322, phase: 1 },
-      b: { x: 780, y: 492, phase: 0 },
-    },
-    {
-      a: { x: 990, y: 322, phase: 0 },
-      b: { x: 1100, y: 492, phase: 1 },
-    },
+    { a: { x: 170, y: 492, phase: 0 }, b: { x: 520, y: 322, phase: 1 } },
+    { a: { x: 710, y: 322, phase: 1 }, b: { x: 780, y: 492, phase: 0 } },
+    { a: { x: 990, y: 322, phase: 0 }, b: { x: 1100, y: 492, phase: 1 } },
   ];
 
-  // Distant device (orbital quantum core monolith)
-  const DISTANT_DEVICE = {
-    x: 980,
-    y: 195,
-    baseRadius: 72,
-  };
+  const DISTANT_DEVICE = { x: 980, y: 195, baseRadius: 72 };
 
-  // DOM elements
+  // DOM Elements
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
 
-  const scoreEl = document.getElementById("scoreValue");
-  const bestEl = document.getElementById("bestValue");
-  const comboEl = document.getElementById("comboValue");
+  const hud = document.getElementById("hud");
+  const levelValueEl = document.getElementById("levelValue");
+  const progressValueEl = document.getElementById("progressValue");
   const phaseBadge = document.getElementById("phaseBadge");
+  const comboEl = document.getElementById("comboValue");
+  const scoreEl = document.getElementById("scoreValue");
   const muteBtn = document.getElementById("muteBtn");
+  const pauseBtn = document.getElementById("pauseBtn");
 
-  const overlay = document.getElementById("overlay");
-  const overlayTitle = document.getElementById("overlayTitle");
-  const overlaySubtitle = document.getElementById("overlaySubtitle");
-  const finalStats = document.getElementById("finalStats");
+  // Overlays
+  const menuOverlay = document.getElementById("menuOverlay");
+  const menuHome = document.getElementById("menuHome");
+  const menuLevels = document.getElementById("menuLevels");
+  const menuControls = document.getElementById("menuControls");
+  const menuSound = document.getElementById("menuSound");
+  const menuBestValue = document.getElementById("menuBestValue");
+  const levelGrid = document.getElementById("levelGrid");
+
+  const pausedOverlay = document.getElementById("pausedOverlay");
+  const pausedLevelLabel = document.getElementById("pausedLevelLabel");
+
+  const completeOverlay = document.getElementById("completeOverlay");
+  const completeSubtitle = document.getElementById("completeSubtitle");
+  const completeScoreEl = document.getElementById("completeScore");
+  const completeGatesEl = document.getElementById("completeGates");
+  const completeBestEl = document.getElementById("completeBest");
+  const nextLevelBtn = document.getElementById("nextLevelBtn");
+
+  const gameOverOverlay = document.getElementById("gameOverOverlay");
   const finalScoreEl = document.getElementById("finalScore");
-  const finalBestEl = document.getElementById("finalBest");
   const finalGatesEl = document.getElementById("finalGates");
-  const startBtn = document.getElementById("startBtn");
+  const finalBestEl = document.getElementById("finalBest");
 
-  // Viewport transform state
+  // Buttons
+  const playBtn = document.getElementById("playBtn");
+  const levelSelectBtn = document.getElementById("levelSelectBtn");
+  const controlsBtn = document.getElementById("controlsBtn");
+  const soundBtn = document.getElementById("soundBtn");
+  const levelsBackBtn = document.getElementById("levelsBackBtn");
+  const controlsBackBtn = document.getElementById("controlsBackBtn");
+  const soundBackBtn = document.getElementById("soundBackBtn");
+  const soundToggleBtn = document.getElementById("soundToggleBtn");
+  const volumeSlider = document.getElementById("volumeSlider");
+  const volumeValue = document.getElementById("volumeValue");
+  const testSfxBtn = document.getElementById("testSfxBtn");
+
+  const resumeBtn = document.getElementById("resumeBtn");
+  const pauseRestartBtn = document.getElementById("pauseRestartBtn");
+  const pauseLevelsBtn = document.getElementById("pauseLevelsBtn");
+  const pauseMenuBtn = document.getElementById("pauseMenuBtn");
+
+  const completeReplayBtn = document.getElementById("completeReplayBtn");
+  const completeMenuBtn = document.getElementById("completeMenuBtn");
+
+  const retryBtn = document.getElementById("retryBtn");
+  const gameOverLevelsBtn = document.getElementById("gameOverLevelsBtn");
+  const gameOverMenuBtn = document.getElementById("gameOverMenuBtn");
+
+  // Viewport transform
   let vpWidth = 0;
   let vpHeight = 0;
   let viewScale = 1;
@@ -73,24 +96,35 @@
   let viewOffsetY = 0;
 
   // Game state
+  // mode: "menu" | "playing" | "paused" | "level-complete" | "gameover" | "transition"
   const state = {
-    mode: "menu", // "menu" | "playing" | "gameover"
+    mode: "menu",
+    currentLevelIndex: 0,
+    completedLevels: loadCompletedLevels(),
     score: 0,
     best: loadBestScore(),
     gatesPassed: 0,
     combo: 1,
-    speed: CFG.WORLD.baseSpeed,
+    speed: CFG.LEVELS[0].baseSpeed,
     spawnTimer: 1.0,
     gridOffset: 0,
     shakeTime: 0,
     shakeMag: 0,
     time: 0,
     lastFrame: 0,
+    transition: {
+      active: false,
+      progress: 0,
+      phase: "out", // "out" -> "in"
+      duration: 0.24,
+      midCallback: null,
+      targetMode: "menu",
+    },
     player: {
       x: PLAYER_X,
       y: railYs[1],
-      rail: 1, // starts on the left spawn pad
-      phase: 0, // 0 = |0> cyan, 1 = |1> violet
+      rail: 1,
+      phase: 0,
       pulse: 0,
       trail: [],
     },
@@ -99,7 +133,9 @@
     particles: [],
   };
 
-  bestEl.textContent = state.best;
+  function getLevel() {
+    return CFG.LEVELS[state.currentLevelIndex] || CFG.LEVELS[0];
+  }
 
   function loadBestScore() {
     try {
@@ -118,6 +154,24 @@
     }
   }
 
+  function loadCompletedLevels() {
+    try {
+      const raw = localStorage.getItem(CFG.PROGRESS_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveCompletedLevels() {
+    try {
+      localStorage.setItem(CFG.PROGRESS_KEY, JSON.stringify(state.completedLevels));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     vpWidth = window.innerWidth;
@@ -129,18 +183,85 @@
     canvas.style.height = `${vpHeight}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Fit the virtual 1280x720 arena inside the viewport while preserving aspect ratio
     viewScale = Math.min(vpWidth / VW, vpHeight / VH);
     viewOffsetX = (vpWidth - VW * viewScale) * 0.5;
     viewOffsetY = (vpHeight - VH * viewScale) * 0.5;
   }
 
-  function resetGame() {
-    state.mode = "playing";
+  function showMenuSubpanel(panelName) {
+    menuHome.classList.toggle("hidden", panelName !== "home");
+    menuLevels.classList.toggle("hidden", panelName !== "levels");
+    menuControls.classList.toggle("hidden", panelName !== "controls");
+    menuSound.classList.toggle("hidden", panelName !== "sound");
+    if (panelName === "levels") renderLevelGrid();
+    if (panelName === "sound") syncAudioUI();
+  }
+
+  function syncOverlays() {
+    const m = state.mode;
+    menuOverlay.classList.toggle("visible", m === "menu");
+    pausedOverlay.classList.toggle("visible", m === "paused");
+    completeOverlay.classList.toggle("visible", m === "level-complete");
+    gameOverOverlay.classList.toggle("visible", m === "gameover");
+    hud.classList.toggle("hidden", m !== "playing" && m !== "paused");
+  }
+
+  function syncAudioUI() {
+    const muted = Audio.isMuted();
+    const volPct = Math.round(Audio.getVolume() * 100);
+    muteBtn.textContent = muted ? "🔇" : "🔊";
+    soundToggleBtn.textContent = muted ? "OFF" : "ON";
+    soundToggleBtn.classList.toggle("on", !muted);
+    volumeSlider.value = String(volPct);
+    volumeValue.textContent = `${volPct}%`;
+  }
+
+  function renderLevelGrid() {
+    levelGrid.innerHTML = "";
+    CFG.LEVELS.forEach((lvl, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "level-card";
+      if (idx === state.currentLevelIndex) btn.classList.add("selected");
+
+      const done = state.completedLevels.includes(lvl.id);
+      btn.innerHTML = `
+        <div class="lvl-head">
+          <span>LVL ${lvl.id}</span>
+          ${done ? '<span class="lvl-done">✓ DONE</span>' : ""}
+        </div>
+        <div class="lvl-name">${lvl.name}</div>
+        <div class="lvl-meta">${lvl.targetGates} gates · ${lvl.baseSpeed} spd</div>
+      `;
+      btn.addEventListener("click", () => {
+        Audio.unlock();
+        Audio.playClick();
+        startTransition(() => {
+          setupLevel(idx);
+        }, "playing");
+      });
+      levelGrid.appendChild(btn);
+    });
+  }
+
+  function startTransition(midCallback, targetMode) {
+    if (state.transition.active) return;
+    state.mode = "transition";
+    state.transition.active = true;
+    state.transition.progress = 0;
+    state.transition.phase = "out";
+    state.transition.midCallback = midCallback;
+    state.transition.targetMode = targetMode;
+  }
+
+  function setupLevel(levelIndex) {
+    state.currentLevelIndex = Math.max(0, Math.min(CFG.LEVELS.length - 1, levelIndex));
+    const lvl = getLevel();
+
     state.score = 0;
     state.gatesPassed = 0;
     state.combo = 1;
-    state.speed = CFG.WORLD.baseSpeed;
+    state.speed = lvl.baseSpeed;
     state.spawnTimer = 0.85;
     state.shakeTime = 0;
     state.shakeMag = 0;
@@ -156,16 +277,43 @@
     state.player.trail = [];
 
     updateHUD();
-    overlay.classList.remove("visible");
   }
 
   function updateHUD() {
-    scoreEl.textContent = state.score;
-    bestEl.textContent = state.best;
+    const lvl = getLevel();
+    levelValueEl.textContent = String(lvl.id);
+    progressValueEl.textContent = `${state.gatesPassed}/${lvl.targetGates}`;
+    scoreEl.textContent = String(state.score);
+    menuBestValue.textContent = String(state.best);
     comboEl.textContent = `×${state.combo}`;
     phaseBadge.textContent = state.player.phase === 0 ? "|0⟩" : "|1⟩";
     phaseBadge.classList.toggle("phase-0", state.player.phase === 0);
     phaseBadge.classList.toggle("phase-1", state.player.phase === 1);
+  }
+
+  function openMenu(subpanel = "home") {
+    startTransition(() => {
+      state.gates = [];
+      state.orbs = [];
+      state.particles = [];
+      showMenuSubpanel(subpanel);
+      updateHUD();
+    }, "menu");
+  }
+
+  function pauseGame() {
+    if (state.mode !== "playing") return;
+    Audio.playClick();
+    state.mode = "paused";
+    pausedLevelLabel.textContent = String(getLevel().id);
+    syncOverlays();
+  }
+
+  function resumeGame() {
+    if (state.mode !== "paused") return;
+    Audio.playClick();
+    state.mode = "playing";
+    syncOverlays();
   }
 
   function phaseColor(phase) {
@@ -226,6 +374,33 @@
     }
   }
 
+  function triggerLevelComplete() {
+    const lvl = getLevel();
+    state.mode = "level-complete";
+    Audio.playLevelComplete();
+
+    if (!state.completedLevels.includes(lvl.id)) {
+      state.completedLevels.push(lvl.id);
+      saveCompletedLevels();
+    }
+    if (state.score > state.best) {
+      state.best = state.score;
+      saveBestScore(state.best);
+    }
+
+    const isFinal = state.currentLevelIndex >= CFG.LEVELS.length - 1;
+    completeSubtitle.textContent = isFinal
+      ? `All ${CFG.LEVELS.length} quantum relays synchronized!`
+      : `Level ${lvl.id}: ${lvl.name} synchronized.`;
+    nextLevelBtn.textContent = isFinal ? "PLAY AGAIN" : "NEXT LEVEL";
+    completeScoreEl.textContent = String(state.score);
+    completeGatesEl.textContent = `${state.gatesPassed}/${lvl.targetGates}`;
+    completeBestEl.textContent = String(state.best);
+
+    updateHUD();
+    syncOverlays();
+  }
+
   function triggerGameOver() {
     state.mode = "gameover";
     state.shakeTime = 0.28;
@@ -238,29 +413,39 @@
       state.best = state.score;
       saveBestScore(state.best);
     }
-    updateHUD();
 
-    overlayTitle.innerHTML = `<span class="c1">DECOHERENCE</span>`;
-    overlaySubtitle.textContent = "Opposite quantum phase collided with the gate.";
-    finalScoreEl.textContent = state.score;
-    finalBestEl.textContent = state.best;
-    finalGatesEl.textContent = state.gatesPassed;
-    finalStats.classList.remove("hidden");
-    startBtn.textContent = "RETRY";
-    overlay.classList.add("visible");
+    finalScoreEl.textContent = String(state.score);
+    finalGatesEl.textContent = `${state.gatesPassed}/${getLevel().targetGates}`;
+    finalBestEl.textContent = String(state.best);
+
+    updateHUD();
+    syncOverlays();
   }
 
   function update(dt) {
     state.time += dt;
 
+    // Handle smooth screen transition state
+    if (state.transition.active) {
+      const tr = state.transition;
+      tr.progress += dt / tr.duration;
+      if (tr.phase === "out" && tr.progress >= 1) {
+        tr.progress = 1;
+        if (tr.midCallback) tr.midCallback();
+        tr.phase = "in";
+      } else if (tr.phase === "in" && tr.progress >= 2) {
+        tr.active = false;
+        tr.progress = 0;
+        state.mode = tr.targetMode;
+        syncOverlays();
+      }
+    }
+
     if (state.shakeTime > 0) {
       state.shakeTime = Math.max(0, state.shakeTime - dt);
     }
 
-    const targetY = railYs[state.player.rail];
-    state.player.y += (targetY - state.player.y) * Math.min(1, CFG.PLAYER.railLerpSpeed * dt);
-    state.player.pulse = Math.max(0, state.player.pulse - dt * 3.4);
-
+    // Decay particles
     for (let i = state.particles.length - 1; i >= 0; i--) {
       const p = state.particles[i];
       p.x += p.vx * dt;
@@ -271,8 +456,15 @@
       if (p.life <= 0) state.particles.splice(i, 1);
     }
 
+    // Pause freezes simulation cleanly
+    if (state.mode === "paused") return;
+
     const bgSpeed = state.mode === "playing" ? state.speed : 48;
     state.gridOffset = (state.gridOffset + bgSpeed * dt) % 80;
+
+    const targetY = railYs[state.player.rail];
+    state.player.y += (targetY - state.player.y) * Math.min(1, CFG.PLAYER.railLerpSpeed * dt);
+    state.player.pulse = Math.max(0, state.player.pulse - dt * 3.4);
 
     if (state.mode !== "playing") {
       if (state.mode === "menu") {
@@ -281,7 +473,8 @@
       return;
     }
 
-    state.speed = Math.min(CFG.WORLD.maxSpeed, state.speed + CFG.WORLD.speedAccel * dt);
+    const lvl = getLevel();
+    state.speed = Math.min(lvl.maxSpeed, state.speed + lvl.speedAccel * dt);
 
     state.player.trail.push({ x: state.player.x, y: state.player.y, phase: state.player.phase });
     if (state.player.trail.length > CFG.PLAYER.trailLength) {
@@ -291,9 +484,9 @@
     state.spawnTimer -= dt;
     if (state.spawnTimer <= 0) {
       spawnGate();
-      const speedFactor = (state.speed - CFG.WORLD.baseSpeed) / (CFG.WORLD.maxSpeed - CFG.WORLD.baseSpeed);
-      const baseInterval =
-        CFG.WORLD.maxSpawnInterval - speedFactor * (CFG.WORLD.maxSpawnInterval - CFG.WORLD.minSpawnInterval);
+      const range = Math.max(1, lvl.maxSpeed - lvl.baseSpeed);
+      const speedFactor = (state.speed - lvl.baseSpeed) / range;
+      const baseInterval = lvl.maxInterval - speedFactor * (lvl.maxInterval - lvl.minInterval);
       state.spawnTimer = baseInterval * (0.85 + Math.random() * 0.3);
     }
 
@@ -318,8 +511,13 @@
           state.score += CFG.POINTS.gateBase * state.combo;
           if (state.score > state.best) state.best = state.score;
           Audio.playGatePass(state.combo);
-          spawnBurst(px, state.player.y, phaseColor(g.phase), 9, 175);
+          spawnBurst(px, state.player.y, phaseColor(g.phase), 10, 175);
           updateHUD();
+
+          if (state.gatesPassed >= lvl.targetGates) {
+            triggerLevelComplete();
+            return;
+          }
         } else {
           triggerGameOver();
           return;
@@ -360,7 +558,6 @@
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, vpWidth, vpHeight);
 
-    // Ambient corner neon washes
     const cyanWash = ctx.createRadialGradient(vpWidth * 0.15, vpHeight * 0.8, 10, vpWidth * 0.15, vpHeight * 0.8, vpWidth * 0.45);
     cyanWash.addColorStop(0, "rgba(34, 211, 238, 0.10)");
     cyanWash.addColorStop(1, "rgba(34, 211, 238, 0)");
@@ -379,8 +576,6 @@
     ctx.save();
     ctx.strokeStyle = CFG.COLORS.grid;
     ctx.lineWidth = 1;
-
-    // Subtle upper sky grid
     ctx.beginPath();
     for (let x = -state.gridOffset; x < VW; x += 80) {
       ctx.moveTo(x, 0);
@@ -388,7 +583,6 @@
     }
     ctx.stroke();
 
-    // Lower cyber floor perspective lines
     ctx.strokeStyle = CFG.COLORS.gridViolet;
     ctx.beginPath();
     for (let i = -8; i <= 18; i++) {
@@ -412,7 +606,6 @@
     ctx.save();
     ctx.translate(x, y);
 
-    // Distant energy spire
     const spireGrad = ctx.createLinearGradient(0, -160, 0, 340);
     spireGrad.addColorStop(0, "rgba(168, 85, 247, 0.0)");
     spireGrad.addColorStop(0.5, "rgba(168, 85, 247, 0.22)");
@@ -420,7 +613,6 @@
     ctx.fillStyle = spireGrad;
     ctx.fillRect(-10, -120, 20, 440);
 
-    // Outer rotating violet ring
     ctx.save();
     ctx.rotate(t * 0.22);
     ctx.strokeStyle = "rgba(168, 85, 247, 0.55)";
@@ -433,7 +625,6 @@
     ctx.stroke();
     ctx.restore();
 
-    // Inner counter-rotating cyan ring
     ctx.save();
     ctx.rotate(-t * 0.38);
     ctx.strokeStyle = "rgba(34, 211, 238, 0.72)";
@@ -446,7 +637,6 @@
     ctx.stroke();
     ctx.restore();
 
-    // Core glow
     const coreGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, 44);
     coreGrad.addColorStop(0, "#ffffff");
     coreGrad.addColorStop(0.32, "rgba(34, 211, 238, 0.9)");
@@ -457,45 +647,36 @@
     ctx.arc(0, 0, 44 + Math.sin(t * 2.5) * 3, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle label beneath distant device
     ctx.font = "700 11px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillStyle = "rgba(226, 232, 240, 0.45)";
     ctx.fillText("CORE RELAY", 0, baseRadius + 46);
-
     ctx.restore();
   }
 
   function drawPlatforms() {
     for (const p of PLATFORMS) {
-      const neon = phaseColor(p.accent);
-      const glow = phaseGlow(p.accent);
-
       ctx.save();
-      // Under-platform soft glow
-      ctx.shadowColor = glow;
+      ctx.shadowColor = phaseGlow(p.accent);
       ctx.shadowBlur = 24;
       ctx.fillStyle = CFG.COLORS.platformBody;
       ctx.beginPath();
       ctx.roundRect(p.x, p.y, p.w, p.h, 8);
       ctx.fill();
 
-      // Top beveled deck
       ctx.shadowBlur = 0;
       ctx.fillStyle = CFG.COLORS.platformTop;
       ctx.beginPath();
       ctx.roundRect(p.x, p.y, p.w, 8, [8, 8, 2, 2]);
       ctx.fill();
 
-      // Neon edge trim
-      ctx.strokeStyle = neon;
+      ctx.strokeStyle = phaseColor(p.accent);
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(p.x + 8, p.y + 1);
       ctx.lineTo(p.x + p.w - 8, p.y + 1);
       ctx.stroke();
 
-      // Subtle outline
       ctx.strokeStyle = CFG.COLORS.platformEdge;
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -511,14 +692,12 @@
     const pulse = 0.65 + 0.35 * Math.sin(state.time * 3.2);
 
     ctx.save();
-    // Vertical spawn beacon beam
     const beam = ctx.createLinearGradient(sx, sy - 110, sx, sy);
     beam.addColorStop(0, "rgba(34, 211, 238, 0)");
     beam.addColorStop(1, `rgba(34, 211, 238, ${0.18 * pulse})`);
     ctx.fillStyle = beam;
     ctx.fillRect(sx - 28, sy - 110, 56, 110);
 
-    // Pedestal ring
     ctx.shadowColor = CFG.COLORS.phase0Glow;
     ctx.shadowBlur = 16;
     ctx.fillStyle = CFG.COLORS.phase0;
@@ -536,13 +715,11 @@
 
   function drawPairedNodes() {
     const t = state.time;
-
     for (const pair of PAIRED_NODES) {
       const { a, b } = pair;
       const midX = (a.x + b.x) * 0.5;
       const midY = (a.y + b.y) * 0.5 - 38;
 
-      // Glowing energy arc connecting paired nodes
       ctx.save();
       const arcGrad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
       arcGrad.addColorStop(0, phaseColor(a.phase));
@@ -558,13 +735,11 @@
       ctx.stroke();
       ctx.restore();
 
-      // Render both node pylons
       for (const n of [a, b]) {
-        const col = phaseColor(n.phase);
         ctx.save();
         ctx.shadowColor = phaseGlow(n.phase);
         ctx.shadowBlur = 16;
-        ctx.fillStyle = col;
+        ctx.fillStyle = phaseColor(n.phase);
         ctx.beginPath();
         ctx.arc(n.x, n.y - 10, 8, 0, Math.PI * 2);
         ctx.fill();
@@ -579,6 +754,22 @@
     }
   }
 
+  function drawTransitionOverlay() {
+    if (!state.transition.active) return;
+    const p = state.transition.progress;
+    const alpha = p <= 1 ? p : Math.max(0, 2 - p);
+    ctx.save();
+    ctx.fillStyle = `rgba(5, 7, 17, ${alpha})`;
+    ctx.fillRect(0, 0, vpWidth, vpHeight);
+    ctx.strokeStyle = `rgba(34, 211, 238, ${alpha * 0.65})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, vpHeight * alpha);
+    ctx.lineTo(vpWidth, vpHeight * alpha);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function render() {
     drawFullViewportBackdrop();
 
@@ -586,7 +777,6 @@
     ctx.translate(viewOffsetX, viewOffsetY);
     ctx.scale(viewScale, viewScale);
 
-    // Camera shake inside virtual space
     if (state.shakeTime > 0) {
       ctx.translate(
         (Math.random() - 0.5) * state.shakeMag * 2,
@@ -597,7 +787,6 @@
     drawPerspectiveGrid();
     drawDistantDevice();
 
-    // Subtle motion rails connecting the arena lanes
     ctx.strokeStyle = CFG.COLORS.rail;
     ctx.lineWidth = 2;
     for (const ry of railYs) {
@@ -611,7 +800,6 @@
     drawPlayerSpawn();
     drawPairedNodes();
 
-    // Orbs
     for (const o of state.orbs) {
       const oy = railYs[o.rail] + Math.sin(o.bob) * 5;
       ctx.save();
@@ -628,35 +816,30 @@
       ctx.restore();
     }
 
-    // Gates
     const gateTop = railYs[0] - 85;
     const gateBottom = railYs[1] + 55;
     const gateHeight = gateBottom - gateTop;
     const gw = CFG.WORLD.gateWidth;
 
     for (const g of state.gates) {
-      const color = phaseColor(g.phase);
-      const glow = phaseGlow(g.phase);
-
       ctx.save();
       ctx.globalAlpha = g.passed ? 0.32 + g.flash * 0.5 : 1;
-      ctx.shadowColor = glow;
+      ctx.shadowColor = phaseGlow(g.phase);
       ctx.shadowBlur = g.passed ? 10 : 22;
-      ctx.fillStyle = color;
+      ctx.fillStyle = phaseColor(g.phase);
       ctx.fillRect(g.x - gw / 2, gateTop, gw, gateHeight);
 
       ctx.shadowBlur = 0;
       ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
       ctx.fillRect(g.x - 2, gateTop, 4, gateHeight);
 
-      ctx.fillStyle = color;
+      ctx.fillStyle = phaseColor(g.phase);
       ctx.font = "800 13px system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(g.phase === 0 ? "|0⟩" : "|1⟩", g.x, gateTop - 12);
       ctx.restore();
     }
 
-    // Player trail
     for (let i = 0; i < state.player.trail.length; i++) {
       const t = state.player.trail[i];
       const alpha = (i + 1) / state.player.trail.length;
@@ -669,11 +852,8 @@
       ctx.restore();
     }
 
-    // Player particle
     if (state.mode !== "gameover") {
       const pColor = phaseColor(state.player.phase);
-      const pGlow = phaseGlow(state.player.phase);
-
       if (state.player.pulse > 0) {
         ctx.save();
         ctx.strokeStyle = pColor;
@@ -692,7 +872,7 @@
       }
 
       ctx.save();
-      ctx.shadowColor = pGlow;
+      ctx.shadowColor = phaseGlow(state.player.phase);
       ctx.shadowBlur = 24;
       ctx.fillStyle = pColor;
       ctx.beginPath();
@@ -707,7 +887,6 @@
       ctx.restore();
     }
 
-    // Particles
     for (const p of state.particles) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, p.life);
@@ -719,6 +898,7 @@
     }
 
     ctx.restore();
+    drawTransitionOverlay();
   }
 
   function loop(timestamp) {
@@ -731,37 +911,173 @@
     requestAnimationFrame(loop);
   }
 
-  // Event listeners
+  // --- Wire Every Button ---
   window.addEventListener("resize", resize);
 
-  startBtn.addEventListener("click", () => {
+  // Main menu
+  playBtn.addEventListener("click", () => {
     Audio.unlock();
-    resetGame();
+    Audio.playClick();
+    startTransition(() => setupLevel(state.currentLevelIndex), "playing");
   });
 
+  levelSelectBtn.addEventListener("click", () => {
+    Audio.unlock();
+    Audio.playClick();
+    showMenuSubpanel("levels");
+  });
+
+  controlsBtn.addEventListener("click", () => {
+    Audio.unlock();
+    Audio.playClick();
+    showMenuSubpanel("controls");
+  });
+
+  soundBtn.addEventListener("click", () => {
+    Audio.unlock();
+    Audio.playClick();
+    showMenuSubpanel("sound");
+  });
+
+  levelsBackBtn.addEventListener("click", () => {
+    Audio.playClick();
+    showMenuSubpanel("home");
+  });
+
+  controlsBackBtn.addEventListener("click", () => {
+    Audio.playClick();
+    showMenuSubpanel("home");
+  });
+
+  soundBackBtn.addEventListener("click", () => {
+    Audio.playClick();
+    showMenuSubpanel("home");
+  });
+
+  soundToggleBtn.addEventListener("click", () => {
+    Audio.unlock();
+    Audio.toggleMute();
+    syncAudioUI();
+    Audio.playClick();
+  });
+
+  volumeSlider.addEventListener("input", () => {
+    Audio.unlock();
+    Audio.setVolume(Number(volumeSlider.value) / 100);
+    if (Audio.getVolume() > 0 && Audio.isMuted()) {
+      Audio.setMuted(false);
+    }
+    syncAudioUI();
+  });
+
+  testSfxBtn.addEventListener("click", () => {
+    Audio.unlock();
+    Audio.playSwitch(0);
+    setTimeout(() => Audio.playOrb(), 120);
+  });
+
+  // HUD buttons
   muteBtn.addEventListener("click", (e) => {
     e.stopPropagation();
     Audio.unlock();
-    const muted = Audio.toggleMute();
-    muteBtn.textContent = muted ? "🔇" : "🔊";
+    Audio.toggleMute();
+    syncAudioUI();
   });
 
+  pauseBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    Audio.unlock();
+    pauseGame();
+  });
+
+  // Paused overlay
+  resumeBtn.addEventListener("click", () => {
+    Audio.unlock();
+    resumeGame();
+  });
+
+  pauseRestartBtn.addEventListener("click", () => {
+    Audio.unlock();
+    Audio.playClick();
+    startTransition(() => setupLevel(state.currentLevelIndex), "playing");
+  });
+
+  pauseLevelsBtn.addEventListener("click", () => {
+    Audio.unlock();
+    Audio.playClick();
+    openMenu("levels");
+  });
+
+  pauseMenuBtn.addEventListener("click", () => {
+    Audio.unlock();
+    Audio.playClick();
+    openMenu("home");
+  });
+
+  // Level Complete overlay
+  nextLevelBtn.addEventListener("click", () => {
+    Audio.unlock();
+    Audio.playClick();
+    const nextIdx =
+      state.currentLevelIndex < CFG.LEVELS.length - 1 ? state.currentLevelIndex + 1 : 0;
+    startTransition(() => setupLevel(nextIdx), "playing");
+  });
+
+  completeReplayBtn.addEventListener("click", () => {
+    Audio.unlock();
+    Audio.playClick();
+    startTransition(() => setupLevel(state.currentLevelIndex), "playing");
+  });
+
+  completeMenuBtn.addEventListener("click", () => {
+    Audio.unlock();
+    Audio.playClick();
+    openMenu("home");
+  });
+
+  // Game Over overlay
+  retryBtn.addEventListener("click", () => {
+    Audio.unlock();
+    Audio.playClick();
+    startTransition(() => setupLevel(state.currentLevelIndex), "playing");
+  });
+
+  gameOverLevelsBtn.addEventListener("click", () => {
+    Audio.unlock();
+    Audio.playClick();
+    openMenu("levels");
+  });
+
+  gameOverMenuBtn.addEventListener("click", () => {
+    Audio.unlock();
+    Audio.playClick();
+    openMenu("home");
+  });
+
+  // Canvas & keyboard input
   canvas.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     Audio.unlock();
-    if (state.mode === "playing") {
-      switchPhase();
-    }
+    if (state.mode === "playing") switchPhase();
   });
 
   window.addEventListener("keydown", (e) => {
+    if (e.code === "Escape" || e.code === "KeyP") {
+      if (state.mode === "playing") pauseGame();
+      else if (state.mode === "paused") resumeGame();
+      return;
+    }
+    if (e.code === "KeyM") {
+      Audio.unlock();
+      Audio.toggleMute();
+      syncAudioUI();
+      return;
+    }
     if (e.code === "Space" || e.code === "ShiftLeft" || e.code === "ShiftRight") {
       e.preventDefault();
       Audio.unlock();
       if (state.mode === "playing") {
         switchPhase();
-      } else {
-        resetGame();
       }
     } else if (e.code === "ArrowUp" || e.code === "KeyW") {
       e.preventDefault();
@@ -769,14 +1085,13 @@
     } else if (e.code === "ArrowDown" || e.code === "KeyS") {
       e.preventDefault();
       shiftRail(1);
-    } else if (e.code === "KeyM") {
-      const muted = Audio.toggleMute();
-      muteBtn.textContent = muted ? "🔇" : "🔊";
     }
   });
 
   // Boot
   resize();
+  syncAudioUI();
   updateHUD();
+  syncOverlays();
   requestAnimationFrame(loop);
 })();
