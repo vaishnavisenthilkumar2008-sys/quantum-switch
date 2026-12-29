@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Quantum Switch</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main class="app-shell">
+    <canvas id="gameCanvas" aria-label="Quantum Switch game canvas"></canvas>
+
+    <!-- Minimal top HUD -->
+    <header class="hud" aria-live="polite">
+      <div class="hud-group">
+        <span class="hud-label">SCORE</span>
+        <span id="scoreValue" class="hud-value">0</span>
+      </div>
+      <div class="hud-group center">
+        <span id="phaseBadge" class="phase-badge phase-0">|0⟩</span>
+        <span id="comboValue" class="hud-combo">×1</span>
+      </div>
+      <div class="hud-group right">
+        <span class="hud-label">BEST</span>
+        <span id="bestValue" class="hud-value">0</span>
+        <button id="muteBtn" class="icon-btn" type="button" aria-label="Toggle sound" title="Toggle sound">
+          🔊
+        </button>
+      </div>
+    </header>
+
+    <!-- Start / Game Over Overlay -->
+    <section id="overlay" class="overlay visible" aria-modal="true" role="dialog">
+      <div class="overlay-card">
+        <h1 id="overlayTitle" class="title">
+          <span class="c0">QUANTUM</span> <span class="c1">SWITCH</span>
+        </h1>
+        <p id="overlaySubtitle" class="subtitle">
+          Match your quantum state to phase through oncoming gates.
+        </p>
+
+        <div id="finalStats" class="final-stats hidden">
+          <div><span class="stat-label">SCORE</span><strong id="finalScore">0</strong></div>
+          <div><span class="stat-label">BEST</span><strong id="finalBest">0</strong></div>
+          <div><span class="stat-label">GATES</span><strong id="finalGates">0</strong></div>
+        </div>
+
+        <button id="startBtn" class="primary-btn" type="button">PLAY</button>
+
+        <div class="controls-hint">
+          <span><kbd>SPACE</kbd> / Click / Tap: Switch Phase</span>
+          <span><kbd>↑</kbd> <kbd>↓</kbd> or <kbd>W</kbd> <kbd>S</kbd>: Shift Rail</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="js/config.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
