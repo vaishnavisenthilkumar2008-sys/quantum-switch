@@ -344,7 +344,7 @@
     state.gatesPassed = 0;
     state.elapsedTime = 0;
     state.hasCountdown = state.currentLevelIndex === 1; // Level 2 countdown
-    state.timeRemaining = state.hasCountdown ? 45 : 0;
+    state.timeRemaining = state.hasCountdown ? 55 : 0; // balanced for shifting-platform puzzle
     state.combo = 1;
     state.speed = lvl.baseSpeed;
     state.spawnTimer = 0.85;
@@ -363,6 +363,16 @@
     state.gates = [];
     state.orbs = [];
     state.particles = [];
+    // Keep nodes anchored to their moving platforms so they never float in mid-air
+    const horizBridge = PLATFORMS[1];
+    const vertPad = PLATFORMS[4];
+    PAIRED_NODES[0].b.x = horizBridge.x + 60;
+    PAIRED_NODES[0].b.y = horizBridge.y;
+    PAIRED_NODES[1].a.x = horizBridge.x + 250;
+    PAIRED_NODES[1].a.y = horizBridge.y;
+    PAIRED_NODES[2].a.x = vertPad.x + 100;
+    PAIRED_NODES[2].a.y = vertPad.y;
+
     for (const pair of PAIRED_NODES) {
       pair.aSelected = false;
       pair.bSelected = false;
@@ -407,7 +417,7 @@
   function updateHUD() {
     const lvl = getLevel();
     levelValueEl.textContent = String(lvl.id);
-    if (state.currentLevelIndex === 0) {
+    if (state.currentLevelIndex <= 1) {
       progressLabelEl.textContent = "OBJ";
       progressValueEl.textContent = state.deviceState === "powered" ? "EXIT" : "0/1";
     } else {
@@ -694,6 +704,16 @@
     let best = null;
     let bestDist = maxDist;
 
+    // Keep nodes anchored to their moving platforms so they never float in mid-air
+    const horizBridge = PLATFORMS[1];
+    const vertPad = PLATFORMS[4];
+    PAIRED_NODES[0].b.x = horizBridge.x + 60;
+    PAIRED_NODES[0].b.y = horizBridge.y;
+    PAIRED_NODES[1].a.x = horizBridge.x + 250;
+    PAIRED_NODES[1].a.y = horizBridge.y;
+    PAIRED_NODES[2].a.x = vertPad.x + 100;
+    PAIRED_NODES[2].a.y = vertPad.y;
+
     for (const pair of PAIRED_NODES) {
       if (pair.linked) continue;
       for (const which of ["a", "b"]) {
@@ -746,6 +766,16 @@
     if (state.feedback.timer > 0) {
       state.feedback.timer = Math.max(0, state.feedback.timer - dt);
     }
+
+    // Keep nodes anchored to their moving platforms so they never float in mid-air
+    const horizBridge = PLATFORMS[1];
+    const vertPad = PLATFORMS[4];
+    PAIRED_NODES[0].b.x = horizBridge.x + 60;
+    PAIRED_NODES[0].b.y = horizBridge.y;
+    PAIRED_NODES[1].a.x = horizBridge.x + 250;
+    PAIRED_NODES[1].a.y = horizBridge.y;
+    PAIRED_NODES[2].a.x = vertPad.x + 100;
+    PAIRED_NODES[2].a.y = vertPad.y;
 
     for (const pair of PAIRED_NODES) {
       if (!pair.linked) continue;
@@ -942,8 +972,8 @@
     updatePairedNodes(dt);
     updateTutorial(dt);
 
-    // Level 1 is a low-hazard guided room: reach the unlocked EXIT after powering the Core Relay
-    if (state.currentLevelIndex === 0) {
+    // Levels 1 & 2 are paired-state puzzle rooms: power the Core Relay with the target pair, then reach EXIT
+    if (state.currentLevelIndex <= 1) {
       if (state.deviceState === "powered") {
         const px = state.player.x;
         const py = state.player.y;
@@ -1278,7 +1308,7 @@
   }
 
   function drawExitPortal() {
-    if (state.currentLevelIndex !== 0) return;
+    if (state.currentLevelIndex > 1) return;
     const unlocked = state.deviceState === "powered";
     const { x, y, w, h } = EXIT_PORTAL;
     const col = unlocked ? "#4ade80" : "rgba(148, 163, 184, 0.5)";
@@ -1311,6 +1341,16 @@
 
   function drawPairedNodes() {
     const t = state.time;
+    // Keep nodes anchored to their moving platforms so they never float in mid-air
+    const horizBridge = PLATFORMS[1];
+    const vertPad = PLATFORMS[4];
+    PAIRED_NODES[0].b.x = horizBridge.x + 60;
+    PAIRED_NODES[0].b.y = horizBridge.y;
+    PAIRED_NODES[1].a.x = horizBridge.x + 250;
+    PAIRED_NODES[1].a.y = horizBridge.y;
+    PAIRED_NODES[2].a.x = vertPad.x + 100;
+    PAIRED_NODES[2].a.y = vertPad.y;
+
     for (const pair of PAIRED_NODES) {
       const { a, b } = pair;
       const midX = (a.x + b.x) * 0.5;
@@ -1816,6 +1856,16 @@
     const rect = canvas.getBoundingClientRect();
     const vx = (e.clientX - rect.left - viewOffsetX) / viewScale;
     const vy = (e.clientY - rect.top - viewOffsetY) / viewScale;
+
+    // Keep nodes anchored to their moving platforms so they never float in mid-air
+    const horizBridge = PLATFORMS[1];
+    const vertPad = PLATFORMS[4];
+    PAIRED_NODES[0].b.x = horizBridge.x + 60;
+    PAIRED_NODES[0].b.y = horizBridge.y;
+    PAIRED_NODES[1].a.x = horizBridge.x + 250;
+    PAIRED_NODES[1].a.y = horizBridge.y;
+    PAIRED_NODES[2].a.x = vertPad.x + 100;
+    PAIRED_NODES[2].a.y = vertPad.y;
 
     for (const pair of PAIRED_NODES) {
       if (pair.linked) continue;
