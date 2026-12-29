@@ -367,6 +367,7 @@
     const p = state.player;
     const hw = CFG.PLAYER.width / 2;
     const hh = CFG.PLAYER.height / 2;
+    const EPS = 0.5;
     const moveDir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
     const control = p.onGround ? 1 : CFG.PLAYER.airControl;
 
@@ -385,58 +386,69 @@
       }
     }
 
-    // Horizontal move + solid platform collision (X axis)
-    p.x += p.vx * dt;
-    for (const plat of PLATFORMS) {
-      const overlapY = p.y + hh > plat.y && p.y - hh < plat.y + plat.h;
-      if (!overlapY) continue;
-      if (p.vx > 0 && p.x + hw > plat.x && p.x - hw < plat.x) {
-        p.x = plat.x - hw;
-        p.vx = 0;
-      } else if (p.vx < 0 && p.x - hw < plat.x + plat.w && p.x + hw > plat.x + plat.w) {
-        p.x = plat.x + plat.w + hw;
-        p.vx = 0;
-      }
-    }
-
-    // Keep player inside horizontal arena bounds
-    if (p.x - hw < 0) {
-      p.x = hw;
-      p.vx = 0;
-    } else if (p.x + hw > VW) {
-      p.x = VW - hw;
-      p.vx = 0;
-    }
-
-    // Gravity
+    // Apply gravity before sub-stepping
     p.vy = Math.min(CFG.PLAYER.maxFallSpeed, p.vy + CFG.PLAYER.gravity * dt);
-    p.onGround = false;
 
-    // Vertical move + solid platform collision (Y axis)
-    p.y += p.vy * dt;
-    for (const plat of PLATFORMS) {
-      const overlapX = p.x + hw > plat.x && p.x - hw < plat.x + plat.w;
-      if (!overlapX) continue;
-      if (p.vy >= 0 && p.y + hh > plat.y && p.y - hh < plat.y) {
-        p.y = plat.y - hh;
+    // Sub-step to guarantee the player cannot tunnel through thin platforms
+    const maxMove = Math.max(Math.abs(p.vx * dt), Math.abs(p.vy * dt));
+    const steps = Math.max(1, Math.ceil(maxMove / 10));
+    const stepDt = dt / steps;
+    let landed = false;
+
+    for (let s = 0; s < steps; s++) {
+      // --- Horizontal move + solid platform collision (X axis) ---
+      const prevX = p.x;
+      p.x += p.vx * stepDt;
+      for (const plat of PLATFORMS) {
+        const overlapY = p.y + hh > plat.y + EPS && p.y - hh < plat.y + plat.h - EPS;
+        if (!overlapY) continue;
+        if (p.vx > 0 && prevX + hw <= plat.x + EPS && p.x + hw > plat.x) {
+          p.x = plat.x - hw;
+          p.vx = 0;
+        } else if (p.vx < 0 && prevX - hw >= plat.x + plat.w - EPS && p.x - hw < plat.x + plat.w) {
+          p.x = plat.x + plat.w + hw;
+          p.vx = 0;
+        }
+      }
+
+      // Arena left/right bounds
+      if (p.x - hw < 0) {
+        p.x = hw;
+        p.vx = 0;
+      } else if (p.x + hw > VW) {
+        p.x = VW - hw;
+        p.vx = 0;
+      }
+
+      // --- Vertical move + solid platform collision (Y axis) ---
+      const prevY = p.y;
+      p.y += p.vy * stepDt;
+      for (const plat of PLATFORMS) {
+        const overlapX = p.x + hw > plat.x + EPS && p.x - hw < plat.x + plat.w - EPS;
+        if (!overlapX) continue;
+        if (p.vy >= 0 && prevY + hh <= plat.y + EPS && p.y + hh >= plat.y) {
+          p.y = plat.y - hh;
+          p.vy = 0;
+          landed = true;
+        } else if (p.vy < 0 && prevY - hh >= plat.y + plat.h - EPS && p.y - hh <= plat.y + plat.h) {
+          p.y = plat.y + plat.h + hh;
+          p.vy = 0;
+        }
+      }
+
+      // Arena ceiling & solid ground floor
+      if (p.y - hh < 0) {
+        p.y = hh;
         p.vy = 0;
-        p.onGround = true;
-      } else if (p.vy < 0 && p.y - hh < plat.y + plat.h && p.y + hh > plat.y + plat.h) {
-        p.y = plat.y + plat.h + hh;
+      }
+      if (p.y + hh >= FLOOR_Y) {
+        p.y = FLOOR_Y - hh;
         p.vy = 0;
+        landed = true;
       }
     }
 
-    // Arena ceiling & solid ground floor
-    if (p.y - hh < 0) {
-      p.y = hh;
-      p.vy = 0;
-    }
-    if (p.y + hh >= FLOOR_Y) {
-      p.y = FLOOR_Y - hh;
-      p.vy = 0;
-      p.onGround = true;
-    }
+    p.onGround = landed;
   }
 
   function spawnGate() {
@@ -1197,13 +1209,13 @@
     } else if (e.code === "ArrowRight" || e.code === "KeyD") {
       e.preventDefault();
       keys.right = true;
-    } else if (e.code === "ArrowUp" || e.code === "KeyW") {
+    } else if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
       e.preventDefault();
-      jump();
-    } else if (e.code === "Space" || e.code === "ShiftLeft" || e.code === "ShiftRight") {
+      if (!e.repeat) jump();
+    } else if (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyQ" || e.code === "KeyE") {
       e.preventDefault();
       Audio.unlock();
-      if (state.mode === "playing") {
+      if (state.mode === "playing" && !e.repeat) {
         switchPhase();
       }
     }
