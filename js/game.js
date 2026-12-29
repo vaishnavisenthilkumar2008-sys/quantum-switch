@@ -416,16 +416,6 @@
     state.gates = [];
     state.orbs = [];
     state.particles = [];
-    // Keep nodes anchored to their moving platforms so they never float in mid-air
-    const horizBridge = PLATFORMS[1];
-    const vertPad = PLATFORMS[4];
-    PAIRED_NODES[0].b.x = horizBridge.x + 60;
-    PAIRED_NODES[0].b.y = horizBridge.y;
-    PAIRED_NODES[1].a.x = horizBridge.x + 250;
-    PAIRED_NODES[1].a.y = horizBridge.y;
-    PAIRED_NODES[2].a.x = vertPad.x + 100;
-    PAIRED_NODES[2].a.y = vertPad.y;
-
     for (const pair of PAIRED_NODES) {
       pair.aSelected = false;
       pair.bSelected = false;
@@ -453,6 +443,7 @@
         h.dir = 1;
       }
     }
+    syncAnchoredNodes();
 
     state.player.x = PLAYER_X;
     state.player.y = 492 - CFG.PLAYER.radius;
@@ -896,16 +887,6 @@
     let best = null;
     let bestDist = maxDist;
 
-    // Keep nodes anchored to their moving platforms so they never float in mid-air
-    const horizBridge = PLATFORMS[1];
-    const vertPad = PLATFORMS[4];
-    PAIRED_NODES[0].b.x = horizBridge.x + 60;
-    PAIRED_NODES[0].b.y = horizBridge.y;
-    PAIRED_NODES[1].a.x = horizBridge.x + 250;
-    PAIRED_NODES[1].a.y = horizBridge.y;
-    PAIRED_NODES[2].a.x = vertPad.x + 100;
-    PAIRED_NODES[2].a.y = vertPad.y;
-
     for (const pair of PAIRED_NODES) {
       if (pair.linked) continue;
       for (const which of ["a", "b"]) {
@@ -954,12 +935,7 @@
     }
   }
 
-  function updatePairedNodes(dt) {
-    if (state.feedback.timer > 0) {
-      state.feedback.timer = Math.max(0, state.feedback.timer - dt);
-    }
-
-    // Keep nodes anchored to their moving platforms so they never float in mid-air
+  function syncAnchoredNodes() {
     const horizBridge = PLATFORMS[1];
     const vertPad = PLATFORMS[4];
     PAIRED_NODES[0].b.x = horizBridge.x + 60;
@@ -968,6 +944,13 @@
     PAIRED_NODES[1].a.y = horizBridge.y;
     PAIRED_NODES[2].a.x = vertPad.x + 100;
     PAIRED_NODES[2].a.y = vertPad.y;
+  }
+
+  function updatePairedNodes(dt) {
+    syncAnchoredNodes();
+    if (state.feedback.timer > 0) {
+      state.feedback.timer = Math.max(0, state.feedback.timer - dt);
+    }
 
     for (const pair of PAIRED_NODES) {
       if (!pair.linked) continue;
@@ -1569,16 +1552,6 @@
 
   function drawPairedNodes() {
     const t = state.time;
-    // Keep nodes anchored to their moving platforms so they never float in mid-air
-    const horizBridge = PLATFORMS[1];
-    const vertPad = PLATFORMS[4];
-    PAIRED_NODES[0].b.x = horizBridge.x + 60;
-    PAIRED_NODES[0].b.y = horizBridge.y;
-    PAIRED_NODES[1].a.x = horizBridge.x + 250;
-    PAIRED_NODES[1].a.y = horizBridge.y;
-    PAIRED_NODES[2].a.x = vertPad.x + 100;
-    PAIRED_NODES[2].a.y = vertPad.y;
-
     for (const pair of PAIRED_NODES) {
       const { a, b } = pair;
       const midX = (a.x + b.x) * 0.5;
@@ -2139,16 +2112,6 @@
     const rect = canvas.getBoundingClientRect();
     const vx = (e.clientX - rect.left - viewOffsetX) / viewScale;
     const vy = (e.clientY - rect.top - viewOffsetY) / viewScale;
-
-    // Keep nodes anchored to their moving platforms so they never float in mid-air
-    const horizBridge = PLATFORMS[1];
-    const vertPad = PLATFORMS[4];
-    PAIRED_NODES[0].b.x = horizBridge.x + 60;
-    PAIRED_NODES[0].b.y = horizBridge.y;
-    PAIRED_NODES[1].a.x = horizBridge.x + 250;
-    PAIRED_NODES[1].a.y = horizBridge.y;
-    PAIRED_NODES[2].a.x = vertPad.x + 100;
-    PAIRED_NODES[2].a.y = vertPad.y;
 
     for (const pair of PAIRED_NODES) {
       if (pair.linked) continue;
