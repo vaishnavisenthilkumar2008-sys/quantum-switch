@@ -194,6 +194,7 @@
     mode: "menu",
     currentLevelIndex: 0,
     completedLevels: loadCompletedLevels(),
+    unlockedLevel: loadUnlockedLevel(),
     score: 0,
     best: loadBestScore(),
     gatesPassed: 0,
@@ -275,6 +276,23 @@
     }
   }
 
+  function loadUnlockedLevel() {
+    try {
+      const saved = parseInt(localStorage.getItem("quantum_switch_unlocked_level"), 10);
+      return Number.isFinite(saved) && saved >= 1 ? Math.min(CFG.LEVELS.length, saved) : 1;
+    } catch {
+      return 1;
+    }
+  }
+
+  function saveUnlockedLevel(levelId) {
+    try {
+      localStorage.setItem("quantum_switch_unlocked_level", String(levelId));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
   function saveCompletedLevels() {
     try {
       localStorage.setItem(CFG.PROGRESS_KEY, JSON.stringify(state.completedLevels));
@@ -337,21 +355,26 @@
       if (idx === state.currentLevelIndex) btn.classList.add("selected");
 
       const done = state.completedLevels.includes(lvl.id);
+      const locked = lvl.id > state.unlockedLevel;
+      if (locked) btn.classList.add("locked");
+      btn.disabled = locked;
       btn.innerHTML = `
         <div class="lvl-head">
           <span>LVL ${lvl.id}</span>
-          ${done ? '<span class="lvl-done">✓ DONE</span>' : ""}
+          ${done ? '<span class="lvl-done">✓ DONE</span>' : locked ? '<span class="lvl-lock">🔒 LOCKED</span>' : ""}
         </div>
         <div class="lvl-name">${lvl.name}</div>
         <div class="lvl-meta">${lvl.targetGates} gates · ${lvl.baseSpeed} spd</div>
       `;
-      btn.addEventListener("click", () => {
-        Audio.unlock();
-        Audio.playClick();
-        startTransition(() => {
-          setupLevel(idx);
-        }, "playing");
-      });
+      if (!locked) {
+        btn.addEventListener("click", () => {
+          Audio.unlock();
+          Audio.playClick();
+          startTransition(() => {
+            setupLevel(idx);
+          }, "playing");
+        });
+      }
       levelGrid.appendChild(btn);
     });
   }
@@ -420,6 +443,15 @@
       p.cycleState = "idleA";
       p.cycleTimer = 0;
       p.warning = false;
+    }
+    for (const h of HAZARDS) {
+      if (h.type === "laser") {
+        h.cycleTimer = 0;
+        h.mode = "safe";
+      } else if (h.type === "orb") {
+        h.y = 320;
+        h.dir = 1;
+      }
     }
 
     state.player.x = PLAYER_X;
@@ -1011,6 +1043,10 @@
     if (!state.completedLevels.includes(lvl.id)) {
       state.completedLevels.push(lvl.id);
       saveCompletedLevels();
+    }
+    if (lvl.id >= state.unlockedLevel && state.unlockedLevel < CFG.LEVELS.length) {
+      state.unlockedLevel = lvl.id + 1;
+      saveUnlockedLevel(state.unlockedLevel);
     }
     if (state.score > state.best) {
       state.best = state.score;
