@@ -85,6 +85,22 @@ window.QuantumAudio = (() => {
     playClick() {
       playTone({ freq: 620, endFreq: 480, duration: 0.05, type: "sine", gainScale: 0.10 });
     },
+    playJump() {
+      playTone({ freq: 240, endFreq: 460, duration: 0.09, type: "triangle", gainScale: 0.10 });
+    },
+    playNodeSelect(phase) {
+      playTone({
+        freq: phase === 0 ? 580 : 420,
+        endFreq: phase === 0 ? 780 : 560,
+        duration: 0.08,
+        type: "sine",
+        gainScale: 0.12,
+      });
+    },
+    playNodeLink() {
+      playTone({ freq: 520, endFreq: 880, duration: 0.12, type: "triangle", gainScale: 0.14 });
+      setTimeout(() => playTone({ freq: 780, endFreq: 1040, duration: 0.14, type: "sine", gainScale: 0.12 }), 90);
+    },
     playSwitch(phase) {
       playTone({
         freq: phase === 0 ? 520 : 380,

@@ -508,6 +508,7 @@
     if (state.player.onGround) {
       state.player.vy = CFG.PLAYER.jumpVelocity;
       state.player.onGround = false;
+      Audio.playJump();
       if (state.tutorial.active && state.tutorial.step === 1) {
         state.tutorial.jumped = true;
       }
@@ -813,7 +814,7 @@
     if (which === "a") pair.aSelected = true;
     else pair.bSelected = true;
 
-    Audio.playSwitch(node.phase);
+    Audio.playNodeSelect(node.phase);
     spawnBurst(node.x, node.y - 10, phaseColor(node.phase), 12, 160);
 
     // Form visible link when both nodes in the matching pair are selected
@@ -826,7 +827,7 @@
         // Correct paired state: begin charging the distant device
         state.deviceState = "charging";
         showFeedback(`N${pair.id} LINKED · CHARGING CORE`, CFG.COLORS.phase0, 2.2);
-        Audio.playOrb();
+        Audio.playNodeLink();
       } else {
         // Incorrect pair choice: show feedback and do not charge the distant device
         state.shakeTime = 0.2;
