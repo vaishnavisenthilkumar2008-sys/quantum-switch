@@ -121,6 +121,8 @@
   const nextLevelBtn = document.getElementById("nextLevelBtn");
 
   const gameOverOverlay = document.getElementById("gameOverOverlay");
+  const gameOverTitleEl = gameOverOverlay.querySelector(".title");
+  const gameOverSubtitleEl = gameOverOverlay.querySelector(".subtitle");
   const finalScoreEl = document.getElementById("finalScore");
   const finalGatesEl = document.getElementById("finalGates");
   const finalBestEl = document.getElementById("finalBest");
@@ -167,6 +169,8 @@
     best: loadBestScore(),
     gatesPassed: 0,
     elapsedTime: 0,
+    timeRemaining: 0,
+    hasCountdown: false,
     combo: 1,
     speed: CFG.LEVELS[0].baseSpeed,
     spawnTimer: 1.0,
@@ -339,6 +343,8 @@
     state.score = 0;
     state.gatesPassed = 0;
     state.elapsedTime = 0;
+    state.hasCountdown = state.currentLevelIndex === 1; // Level 2 countdown
+    state.timeRemaining = state.hasCountdown ? 45 : 0;
     state.combo = 1;
     state.speed = lvl.baseSpeed;
     state.spawnTimer = 0.85;
@@ -408,7 +414,13 @@
       progressLabelEl.textContent = "GATES";
       progressValueEl.textContent = `${state.gatesPassed}/${lvl.targetGates}`;
     }
-    timerValueEl.textContent = formatTime(state.elapsedTime);
+    if (state.hasCountdown) {
+      timerValueEl.textContent = formatTime(Math.ceil(state.timeRemaining));
+      timerValueEl.style.color = state.timeRemaining <= 10 ? "#f43f5e" : "";
+    } else {
+      timerValueEl.textContent = formatTime(state.elapsedTime);
+      timerValueEl.style.color = "";
+    }
     scoreEl.textContent = String(state.score);
     menuBestValue.textContent = String(state.best);
     comboEl.textContent = `×${state.combo}`;
@@ -828,11 +840,19 @@
     syncOverlays();
   }
 
-  function triggerGameOver() {
+  function triggerGameOver(reason = "collision") {
     state.mode = "gameover";
     state.shakeTime = 0.28;
     state.shakeMag = 10;
     Audio.playCrash();
+
+    if (reason === "timeout") {
+      gameOverTitleEl.innerHTML = `<span class="c1">TIME EXPIRED</span>`;
+      gameOverSubtitleEl.textContent = "Time ran out before stabilizing the level.";
+    } else {
+      gameOverTitleEl.innerHTML = `<span class="c1">DECOHERENCE</span>`;
+      gameOverSubtitleEl.textContent = "Opposite quantum phase collided with the gate.";
+    }
 
     spawnBurst(state.player.x, state.player.y, phaseColor(state.player.phase), 28, 300);
 
@@ -900,7 +920,18 @@
 
     // Advance level timer strictly while playing (automatically pauses in paused/menu/end states)
     state.elapsedTime += dt;
-    timerValueEl.textContent = formatTime(state.elapsedTime);
+    if (state.hasCountdown) {
+      state.timeRemaining = Math.max(0, state.timeRemaining - dt);
+      timerValueEl.textContent = formatTime(Math.ceil(state.timeRemaining));
+      timerValueEl.style.color = state.timeRemaining <= 10 ? "#f43f5e" : "";
+      if (state.timeRemaining <= 0) {
+        triggerGameOver("timeout");
+        return;
+      }
+    } else {
+      timerValueEl.textContent = formatTime(state.elapsedTime);
+      timerValueEl.style.color = "";
+    }
 
     const prevPlayerX = state.player.x;
     updateMovingPlatforms(dt);
