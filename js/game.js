@@ -1,7 +1,50 @@
-// Quantum Switch - Main game loop, rendering, physics, and input
+// Quantum Switch - Dark Cyber Arena renderer, virtual scaling, and game loop
 (() => {
   const CFG = window.QuantumConfig;
   const Audio = window.QuantumAudio;
+
+  // Virtual scene dimensions (consistent layout across desktop & mobile)
+  const VW = CFG.ARENA.width;
+  const VH = CFG.ARENA.height;
+  const railYs = CFG.ARENA.railYs;
+  const PLAYER_X = CFG.ARENA.playerX;
+
+  // Static cyber arena architecture in virtual coordinates
+  const PLATFORMS = [
+    // Left spawn platform
+    { x: 110, y: 492, w: 300, h: 36, accent: 0 },
+    // Mid-arena upper bridge
+    { x: 460, y: 322, w: 310, h: 28, accent: 1 },
+    // Mid-arena lower deck
+    { x: 520, y: 492, w: 360, h: 34, accent: 0 },
+    // Right conduit platform
+    { x: 930, y: 492, w: 250, h: 36, accent: 1 },
+    // Right elevated pad
+    { x: 890, y: 322, w: 220, h: 26, accent: 0 },
+  ];
+
+  // Paired quantum nodes anchored to the arena platforms
+  const PAIRED_NODES = [
+    {
+      a: { x: 170, y: 492, phase: 0 },
+      b: { x: 520, y: 322, phase: 1 },
+    },
+    {
+      a: { x: 710, y: 322, phase: 1 },
+      b: { x: 780, y: 492, phase: 0 },
+    },
+    {
+      a: { x: 990, y: 322, phase: 0 },
+      b: { x: 1100, y: 492, phase: 1 },
+    },
+  ];
+
+  // Distant device (orbital quantum core monolith)
+  const DISTANT_DEVICE = {
+    x: 980,
+    y: 195,
+    baseRadius: 72,
+  };
 
   // DOM elements
   const canvas = document.getElementById("gameCanvas");
@@ -22,10 +65,12 @@
   const finalGatesEl = document.getElementById("finalGates");
   const startBtn = document.getElementById("startBtn");
 
-  // Viewport dimensions in CSS pixels
-  let width = 0;
-  let height = 0;
-  let railYs = [0, 0];
+  // Viewport transform state
+  let vpWidth = 0;
+  let vpHeight = 0;
+  let viewScale = 1;
+  let viewOffsetX = 0;
+  let viewOffsetY = 0;
 
   // Game state
   const state = {
@@ -42,10 +87,10 @@
     time: 0,
     lastFrame: 0,
     player: {
-      x: 0,
-      y: 0,
-      rail: 0, // 0 = top, 1 = bottom
-      phase: 0, // 0 = |0> cyan, 1 = |1> magenta
+      x: PLAYER_X,
+      y: railYs[1],
+      rail: 1, // starts on the left spawn pad
+      phase: 0, // 0 = |0> cyan, 1 = |1> violet
       pulse: 0,
       trail: [],
     },
@@ -69,31 +114,25 @@
     try {
       localStorage.setItem(CFG.STORAGE_KEY, String(value));
     } catch {
-      // Ignore storage errors (e.g., private browsing)
+      // Ignore storage errors
     }
   }
 
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    width = window.innerWidth;
-    height = window.innerHeight;
+    vpWidth = window.innerWidth;
+    vpHeight = window.innerHeight;
 
-    canvas.width = Math.floor(width * dpr);
-    canvas.height = Math.floor(height * dpr);
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
+    canvas.width = Math.floor(vpWidth * dpr);
+    canvas.height = Math.floor(vpHeight * dpr);
+    canvas.style.width = `${vpWidth}px`;
+    canvas.style.height = `${vpHeight}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const railGap = Math.max(96, Math.min(180, height * 0.24));
-    const centerY = height * 0.52;
-    railYs = [centerY - railGap / 2, centerY + railGap / 2];
-
-    state.player.x = Math.max(84, width * CFG.PLAYER.xRatio);
-    if (state.mode === "menu") {
-      state.player.y = railYs[state.player.rail];
-    } else {
-      state.player.y = Math.min(Math.max(state.player.y, railYs[0] - 40), railYs[1] + 40);
-    }
+    // Fit the virtual 1280x720 arena inside the viewport while preserving aspect ratio
+    viewScale = Math.min(vpWidth / VW, vpHeight / VH);
+    viewOffsetX = (vpWidth - VW * viewScale) * 0.5;
+    viewOffsetY = (vpHeight - VH * viewScale) * 0.5;
   }
 
   function resetGame() {
@@ -109,8 +148,9 @@
     state.orbs = [];
     state.particles = [];
 
-    state.player.rail = 0;
-    state.player.y = railYs[0];
+    state.player.x = PLAYER_X;
+    state.player.rail = 1;
+    state.player.y = railYs[1];
     state.player.phase = 0;
     state.player.pulse = 1;
     state.player.trail = [];
@@ -128,18 +168,20 @@
     phaseBadge.classList.toggle("phase-1", state.player.phase === 1);
   }
 
+  function phaseColor(phase) {
+    return phase === 0 ? CFG.COLORS.phase0 : CFG.COLORS.phase1;
+  }
+
+  function phaseGlow(phase) {
+    return phase === 0 ? CFG.COLORS.phase0Glow : CFG.COLORS.phase1Glow;
+  }
+
   function switchPhase() {
     if (state.mode !== "playing") return;
     state.player.phase = state.player.phase === 0 ? 1 : 0;
     state.player.pulse = 1;
     Audio.playSwitch(state.player.phase);
-    spawnBurst(
-      state.player.x,
-      state.player.y,
-      state.player.phase === 0 ? CFG.COLORS.phase0 : CFG.COLORS.phase1,
-      10,
-      140
-    );
+    spawnBurst(state.player.x, state.player.y, phaseColor(state.player.phase), 12, 150);
     updateHUD();
   }
 
@@ -147,31 +189,19 @@
     if (state.mode !== "playing") return;
     if (state.player.rail !== targetRail) {
       state.player.rail = targetRail;
-      spawnBurst(
-        state.player.x,
-        state.player.y,
-        state.player.phase === 0 ? CFG.COLORS.phase0 : CFG.COLORS.phase1,
-        5,
-        80
-      );
+      spawnBurst(state.player.x, state.player.y, phaseColor(state.player.phase), 6, 85);
     }
   }
 
   function spawnGate() {
     const phase = Math.random() < 0.5 ? 0 : 1;
-    const x = width + 60;
-    state.gates.push({
-      x,
-      phase,
-      passed: false,
-      flash: 0,
-    });
+    const x = VW + 60;
+    state.gates.push({ x, phase, passed: false, flash: 0 });
 
-    // Optional bonus orb on one of the rails between gates
     if (Math.random() < CFG.WORLD.orbChance) {
       const orbRail = Math.random() < 0.5 ? 0 : 1;
       state.orbs.push({
-        x: x + Math.max(120, state.speed * 0.38),
+        x: x + Math.max(125, state.speed * 0.36),
         rail: orbRail,
         collected: false,
         bob: Math.random() * Math.PI * 2,
@@ -202,8 +232,7 @@
     state.shakeMag = 10;
     Audio.playCrash();
 
-    const color = state.player.phase === 0 ? CFG.COLORS.phase0 : CFG.COLORS.phase1;
-    spawnBurst(state.player.x, state.player.y, color, 28, 300);
+    spawnBurst(state.player.x, state.player.y, phaseColor(state.player.phase), 28, 300);
 
     if (state.score > state.best) {
       state.best = state.score;
@@ -224,17 +253,14 @@
   function update(dt) {
     state.time += dt;
 
-    // Smooth camera shake decay
     if (state.shakeTime > 0) {
       state.shakeTime = Math.max(0, state.shakeTime - dt);
     }
 
-    // Smooth rail interpolation
     const targetY = railYs[state.player.rail];
     state.player.y += (targetY - state.player.y) * Math.min(1, CFG.PLAYER.railLerpSpeed * dt);
-    state.player.pulse = Math.max(0, state.player.pulse - dt * 3.6);
+    state.player.pulse = Math.max(0, state.player.pulse - dt * 3.4);
 
-    // Update particles even on game over
     for (let i = state.particles.length - 1; i >= 0; i--) {
       const p = state.particles[i];
       p.x += p.vx * dt;
@@ -245,28 +271,23 @@
       if (p.life <= 0) state.particles.splice(i, 1);
     }
 
-    // Background drift
-    const bgSpeed = state.mode === "playing" ? state.speed : 90;
-    state.gridOffset = (state.gridOffset + bgSpeed * dt) % 64;
+    const bgSpeed = state.mode === "playing" ? state.speed : 48;
+    state.gridOffset = (state.gridOffset + bgSpeed * dt) % 80;
 
     if (state.mode !== "playing") {
-      // Gentle idle hover in menu
       if (state.mode === "menu") {
-        state.player.y = railYs[0] + Math.sin(state.time * 2.2) * 8;
+        state.player.y = railYs[1] + Math.sin(state.time * 2.4) * 7;
       }
       return;
     }
 
-    // Accelerate gradually
     state.speed = Math.min(CFG.WORLD.maxSpeed, state.speed + CFG.WORLD.speedAccel * dt);
 
-    // Player trail
     state.player.trail.push({ x: state.player.x, y: state.player.y, phase: state.player.phase });
     if (state.player.trail.length > CFG.PLAYER.trailLength) {
       state.player.trail.shift();
     }
 
-    // Spawn gates
     state.spawnTimer -= dt;
     if (state.spawnTimer <= 0) {
       spawnGate();
@@ -276,7 +297,6 @@
       state.spawnTimer = baseInterval * (0.85 + Math.random() * 0.3);
     }
 
-    // Update gates & collisions
     const px = state.player.x;
     const pr = CFG.PLAYER.radius;
     const halfGate = CFG.WORLD.gateWidth / 2;
@@ -296,17 +316,9 @@
             1 + Math.floor(state.gatesPassed / CFG.POINTS.comboStep)
           );
           state.score += CFG.POINTS.gateBase * state.combo;
-          if (state.score > state.best) {
-            state.best = state.score;
-          }
+          if (state.score > state.best) state.best = state.score;
           Audio.playGatePass(state.combo);
-          spawnBurst(
-            px,
-            state.player.y,
-            g.phase === 0 ? CFG.COLORS.phase0 : CFG.COLORS.phase1,
-            8,
-            170
-          );
+          spawnBurst(px, state.player.y, phaseColor(g.phase), 9, 175);
           updateHUD();
         } else {
           triggerGameOver();
@@ -314,28 +326,21 @@
         }
       }
 
-      if (g.x < -80) {
-        state.gates.splice(i, 1);
-      }
+      if (g.x < -80) state.gates.splice(i, 1);
     }
 
-    // Update orbs
     for (let i = state.orbs.length - 1; i >= 0; i--) {
       const o = state.orbs[i];
       o.x -= state.speed * dt;
       o.bob += dt * 4.5;
 
       const oy = railYs[o.rail] + Math.sin(o.bob) * 5;
-      const dx = px - o.x;
-      const dy = state.player.y - oy;
-      const dist = Math.hypot(dx, dy);
+      const dist = Math.hypot(px - o.x, state.player.y - oy);
 
-      if (!o.collected && dist < pr + CFG.WORLD.orbRadius + 4) {
+      if (!o.collected && dist < pr + CFG.WORLD.orbRadius + 5) {
         o.collected = true;
         state.score += CFG.POINTS.orbBonus * state.combo;
-        if (state.score > state.best) {
-          state.best = state.score;
-        }
+        if (state.score > state.best) state.best = state.score;
         Audio.playOrb();
         spawnBurst(o.x, oy, CFG.COLORS.orb, 12, 180);
         updateHUD();
@@ -343,52 +348,268 @@
         continue;
       }
 
-      if (o.x < -40) {
-        state.orbs.splice(i, 1);
+      if (o.x < -40) state.orbs.splice(i, 1);
+    }
+  }
+
+  function drawFullViewportBackdrop() {
+    const grad = ctx.createLinearGradient(0, 0, 0, vpHeight);
+    grad.addColorStop(0, CFG.COLORS.bgTop);
+    grad.addColorStop(0.55, CFG.COLORS.bgMid);
+    grad.addColorStop(1, CFG.COLORS.bgBottom);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, vpWidth, vpHeight);
+
+    // Ambient corner neon washes
+    const cyanWash = ctx.createRadialGradient(vpWidth * 0.15, vpHeight * 0.8, 10, vpWidth * 0.15, vpHeight * 0.8, vpWidth * 0.45);
+    cyanWash.addColorStop(0, "rgba(34, 211, 238, 0.10)");
+    cyanWash.addColorStop(1, "rgba(34, 211, 238, 0)");
+    ctx.fillStyle = cyanWash;
+    ctx.fillRect(0, 0, vpWidth, vpHeight);
+
+    const violetWash = ctx.createRadialGradient(vpWidth * 0.82, vpHeight * 0.25, 10, vpWidth * 0.82, vpHeight * 0.25, vpWidth * 0.48);
+    violetWash.addColorStop(0, "rgba(168, 85, 247, 0.12)");
+    violetWash.addColorStop(1, "rgba(168, 85, 247, 0)");
+    ctx.fillStyle = violetWash;
+    ctx.fillRect(0, 0, vpWidth, vpHeight);
+  }
+
+  function drawPerspectiveGrid() {
+    const horizonY = 250;
+    ctx.save();
+    ctx.strokeStyle = CFG.COLORS.grid;
+    ctx.lineWidth = 1;
+
+    // Subtle upper sky grid
+    ctx.beginPath();
+    for (let x = -state.gridOffset; x < VW; x += 80) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, horizonY);
+    }
+    ctx.stroke();
+
+    // Lower cyber floor perspective lines
+    ctx.strokeStyle = CFG.COLORS.gridViolet;
+    ctx.beginPath();
+    for (let i = -8; i <= 18; i++) {
+      const topX = VW * 0.5 + i * 95;
+      const botX = VW * 0.5 + i * 210;
+      ctx.moveTo(topX, horizonY);
+      ctx.lineTo(botX, VH);
+    }
+    for (let y = horizonY; y < VH; y += 52) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(VW, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawDistantDevice() {
+    const { x, y, baseRadius } = DISTANT_DEVICE;
+    const t = state.time;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Distant energy spire
+    const spireGrad = ctx.createLinearGradient(0, -160, 0, 340);
+    spireGrad.addColorStop(0, "rgba(168, 85, 247, 0.0)");
+    spireGrad.addColorStop(0.5, "rgba(168, 85, 247, 0.22)");
+    spireGrad.addColorStop(1, "rgba(34, 211, 238, 0.08)");
+    ctx.fillStyle = spireGrad;
+    ctx.fillRect(-10, -120, 20, 440);
+
+    // Outer rotating violet ring
+    ctx.save();
+    ctx.rotate(t * 0.22);
+    ctx.strokeStyle = "rgba(168, 85, 247, 0.55)";
+    ctx.shadowColor = CFG.COLORS.phase1Glow;
+    ctx.shadowBlur = 22;
+    ctx.lineWidth = 3;
+    ctx.setLineDash([28, 16]);
+    ctx.beginPath();
+    ctx.arc(0, 0, baseRadius + 24, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Inner counter-rotating cyan ring
+    ctx.save();
+    ctx.rotate(-t * 0.38);
+    ctx.strokeStyle = "rgba(34, 211, 238, 0.72)";
+    ctx.shadowColor = CFG.COLORS.phase0Glow;
+    ctx.shadowBlur = 18;
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([18, 10]);
+    ctx.beginPath();
+    ctx.arc(0, 0, baseRadius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Core glow
+    const coreGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, 44);
+    coreGrad.addColorStop(0, "#ffffff");
+    coreGrad.addColorStop(0.32, "rgba(34, 211, 238, 0.9)");
+    coreGrad.addColorStop(0.68, "rgba(168, 85, 247, 0.45)");
+    coreGrad.addColorStop(1, "rgba(168, 85, 247, 0)");
+    ctx.fillStyle = coreGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, 44 + Math.sin(t * 2.5) * 3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle label beneath distant device
+    ctx.font = "700 11px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(226, 232, 240, 0.45)";
+    ctx.fillText("CORE RELAY", 0, baseRadius + 46);
+
+    ctx.restore();
+  }
+
+  function drawPlatforms() {
+    for (const p of PLATFORMS) {
+      const neon = phaseColor(p.accent);
+      const glow = phaseGlow(p.accent);
+
+      ctx.save();
+      // Under-platform soft glow
+      ctx.shadowColor = glow;
+      ctx.shadowBlur = 24;
+      ctx.fillStyle = CFG.COLORS.platformBody;
+      ctx.beginPath();
+      ctx.roundRect(p.x, p.y, p.w, p.h, 8);
+      ctx.fill();
+
+      // Top beveled deck
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = CFG.COLORS.platformTop;
+      ctx.beginPath();
+      ctx.roundRect(p.x, p.y, p.w, 8, [8, 8, 2, 2]);
+      ctx.fill();
+
+      // Neon edge trim
+      ctx.strokeStyle = neon;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(p.x + 8, p.y + 1);
+      ctx.lineTo(p.x + p.w - 8, p.y + 1);
+      ctx.stroke();
+
+      // Subtle outline
+      ctx.strokeStyle = CFG.COLORS.platformEdge;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(p.x, p.y, p.w, p.h, 8);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawPlayerSpawn() {
+    const sx = PLAYER_X;
+    const sy = 492;
+    const pulse = 0.65 + 0.35 * Math.sin(state.time * 3.2);
+
+    ctx.save();
+    // Vertical spawn beacon beam
+    const beam = ctx.createLinearGradient(sx, sy - 110, sx, sy);
+    beam.addColorStop(0, "rgba(34, 211, 238, 0)");
+    beam.addColorStop(1, `rgba(34, 211, 238, ${0.18 * pulse})`);
+    ctx.fillStyle = beam;
+    ctx.fillRect(sx - 28, sy - 110, 56, 110);
+
+    // Pedestal ring
+    ctx.shadowColor = CFG.COLORS.phase0Glow;
+    ctx.shadowBlur = 16;
+    ctx.fillStyle = CFG.COLORS.phase0;
+    ctx.beginPath();
+    ctx.roundRect(sx - 34, sy - 4, 68, 7, 4);
+    ctx.fill();
+
+    ctx.shadowBlur = 0;
+    ctx.font = "700 10px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = "rgba(34, 211, 238, 0.85)";
+    ctx.fillText("SPAWN", sx, sy + 24);
+    ctx.restore();
+  }
+
+  function drawPairedNodes() {
+    const t = state.time;
+
+    for (const pair of PAIRED_NODES) {
+      const { a, b } = pair;
+      const midX = (a.x + b.x) * 0.5;
+      const midY = (a.y + b.y) * 0.5 - 38;
+
+      // Glowing energy arc connecting paired nodes
+      ctx.save();
+      const arcGrad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
+      arcGrad.addColorStop(0, phaseColor(a.phase));
+      arcGrad.addColorStop(1, phaseColor(b.phase));
+      ctx.strokeStyle = arcGrad;
+      ctx.globalAlpha = 0.28 + 0.14 * Math.sin(t * 2.8 + a.x * 0.01);
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 8]);
+      ctx.lineDashOffset = -t * 24;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y - 10);
+      ctx.quadraticCurveTo(midX, midY, b.x, b.y - 10);
+      ctx.stroke();
+      ctx.restore();
+
+      // Render both node pylons
+      for (const n of [a, b]) {
+        const col = phaseColor(n.phase);
+        ctx.save();
+        ctx.shadowColor = phaseGlow(n.phase);
+        ctx.shadowBlur = 16;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(n.x, n.y - 10, 8, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(n.x, n.y - 10, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
     }
   }
 
   function render() {
+    drawFullViewportBackdrop();
+
     ctx.save();
+    ctx.translate(viewOffsetX, viewOffsetY);
+    ctx.scale(viewScale, viewScale);
 
-    // Camera shake
+    // Camera shake inside virtual space
     if (state.shakeTime > 0) {
-      const dx = (Math.random() - 0.5) * state.shakeMag * 2;
-      const dy = (Math.random() - 0.5) * state.shakeMag * 2;
-      ctx.translate(dx, dy);
+      ctx.translate(
+        (Math.random() - 0.5) * state.shakeMag * 2,
+        (Math.random() - 0.5) * state.shakeMag * 2
+      );
     }
 
-    // Background gradient
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
-    bgGrad.addColorStop(0, CFG.COLORS.bgTop);
-    bgGrad.addColorStop(1, CFG.COLORS.bgBottom);
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, width, height);
+    drawPerspectiveGrid();
+    drawDistantDevice();
 
-    // Subtle moving grid
-    ctx.strokeStyle = CFG.COLORS.grid;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let x = -state.gridOffset; x < width; x += 64) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
-    }
-    for (let y = 0; y < height; y += 64) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-    }
-    ctx.stroke();
-
-    // Quantum rails
+    // Subtle motion rails connecting the arena lanes
     ctx.strokeStyle = CFG.COLORS.rail;
     ctx.lineWidth = 2;
     for (const ry of railYs) {
       ctx.beginPath();
       ctx.moveTo(0, ry);
-      ctx.lineTo(width, ry);
+      ctx.lineTo(VW, ry);
       ctx.stroke();
     }
+
+    drawPlatforms();
+    drawPlayerSpawn();
+    drawPairedNodes();
 
     // Orbs
     for (const o of state.orbs) {
@@ -400,7 +621,7 @@
       ctx.beginPath();
       ctx.arc(o.x, oy, CFG.WORLD.orbRadius, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#fff9db";
+      ctx.fillStyle = "#ffffff";
       ctx.beginPath();
       ctx.arc(o.x - 2, oy - 2, CFG.WORLD.orbRadius * 0.35, 0, Math.PI * 2);
       ctx.fill();
@@ -408,28 +629,26 @@
     }
 
     // Gates
-    const gateTop = railYs[0] - 80;
-    const gateBottom = railYs[1] + 80;
+    const gateTop = railYs[0] - 85;
+    const gateBottom = railYs[1] + 55;
     const gateHeight = gateBottom - gateTop;
     const gw = CFG.WORLD.gateWidth;
 
     for (const g of state.gates) {
-      const color = g.phase === 0 ? CFG.COLORS.phase0 : CFG.COLORS.phase1;
-      const glow = g.phase === 0 ? CFG.COLORS.phase0Glow : CFG.COLORS.phase1Glow;
+      const color = phaseColor(g.phase);
+      const glow = phaseGlow(g.phase);
 
       ctx.save();
       ctx.globalAlpha = g.passed ? 0.32 + g.flash * 0.5 : 1;
       ctx.shadowColor = glow;
-      ctx.shadowBlur = g.passed ? 10 : 20;
+      ctx.shadowBlur = g.passed ? 10 : 22;
       ctx.fillStyle = color;
       ctx.fillRect(g.x - gw / 2, gateTop, gw, gateHeight);
 
-      // Inner bright core line
       ctx.shadowBlur = 0;
       ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
       ctx.fillRect(g.x - 2, gateTop, 4, gateHeight);
 
-      // Gate phase label
       ctx.fillStyle = color;
       ctx.font = "800 13px system-ui, sans-serif";
       ctx.textAlign = "center";
@@ -441,10 +660,9 @@
     for (let i = 0; i < state.player.trail.length; i++) {
       const t = state.player.trail[i];
       const alpha = (i + 1) / state.player.trail.length;
-      const color = t.phase === 0 ? CFG.COLORS.phase0 : CFG.COLORS.phase1;
       ctx.save();
-      ctx.globalAlpha = alpha * 0.35;
-      ctx.fillStyle = color;
+      ctx.globalAlpha = alpha * 0.36;
+      ctx.fillStyle = phaseColor(t.phase);
       ctx.beginPath();
       ctx.arc(t.x - (state.player.trail.length - i) * 5, t.y, CFG.PLAYER.radius * alpha * 0.85, 0, Math.PI * 2);
       ctx.fill();
@@ -453,20 +671,19 @@
 
     // Player particle
     if (state.mode !== "gameover") {
-      const pColor = state.player.phase === 0 ? CFG.COLORS.phase0 : CFG.COLORS.phase1;
-      const pGlow = state.player.phase === 0 ? CFG.COLORS.phase0Glow : CFG.COLORS.phase1Glow;
+      const pColor = phaseColor(state.player.phase);
+      const pGlow = phaseGlow(state.player.phase);
 
-      // Pulse ring on phase switch
       if (state.player.pulse > 0) {
         ctx.save();
         ctx.strokeStyle = pColor;
-        ctx.globalAlpha = state.player.pulse * 0.7;
+        ctx.globalAlpha = state.player.pulse * 0.72;
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.arc(
           state.player.x,
           state.player.y,
-          CFG.PLAYER.radius + (1 - state.player.pulse) * 34,
+          CFG.PLAYER.radius + (1 - state.player.pulse) * 36,
           0,
           Math.PI * 2
         );
@@ -474,7 +691,6 @@
         ctx.restore();
       }
 
-      // Core orb
       ctx.save();
       ctx.shadowColor = pGlow;
       ctx.shadowBlur = 24;
