@@ -148,6 +148,10 @@
     shakeTime: 0,
     shakeMag: 0,
     deviceCharge: 0,
+    deviceState: "inactive", // "inactive" | "charging" | "powered"
+    devicePointsAwarded: false,
+    targetPairId: 1,
+    feedback: { text: "", color: "#f43f5e", timer: 0 },
     time: 0,
     lastFrame: 0,
     transition: {
@@ -307,6 +311,10 @@
     state.shakeTime = 0;
     state.shakeMag = 0;
     state.deviceCharge = 0;
+    state.deviceState = "inactive";
+    state.devicePointsAwarded = false;
+    state.targetPairId = ((state.currentLevelIndex) % PAIRED_NODES.length) + 1;
+    state.feedback.timer = 0;
     state.gates = [];
     state.orbs = [];
     state.particles = [];
@@ -505,13 +513,30 @@
       pair.linked = true;
       pair.pulse = 0;
       pair.beam = 0;
-      state.score += 50;
-      if (state.score > state.best) state.best = state.score;
-      Audio.playOrb();
+
+      if (pair.id === state.targetPairId) {
+        // Correct paired state: begin charging the distant device
+        state.deviceState = "charging";
+        showFeedback(`N${pair.id} LINKED · CHARGING CORE`, CFG.COLORS.phase0, 2.2);
+        Audio.playOrb();
+      } else {
+        // Incorrect pair choice: show feedback and do not charge the distant device
+        state.shakeTime = 0.2;
+        state.shakeMag = 6;
+        showFeedback(`WRONG PAIR (N${pair.id}) · NEED N${state.targetPairId}`, "#f43f5e", 2.4);
+        Audio.playCrash();
+      }
+
       spawnBurst(pair.a.x, pair.a.y - 10, phaseColor(pair.a.phase), 14, 200);
       spawnBurst(pair.b.x, pair.b.y - 10, phaseColor(pair.b.phase), 14, 200);
       updateHUD();
     }
+  }
+
+  function showFeedback(text, color, duration = 2.0) {
+    state.feedback.text = text;
+    state.feedback.color = color;
+    state.feedback.timer = duration;
   }
 
   function tryActivateNearbyNode() {
@@ -543,24 +568,41 @@
   }
 
   function updatePairedNodes(dt) {
-    let chargedCount = 0;
+    if (state.feedback.timer > 0) {
+      state.feedback.timer = Math.max(0, state.feedback.timer - dt);
+    }
+
     for (const pair of PAIRED_NODES) {
-      if (pair.linked) {
-        if (pair.pulse < 1) {
-          pair.pulse = Math.min(1, pair.pulse + dt * 1.4);
-        } else if (pair.beam < 1) {
-          pair.beam = Math.min(1, pair.beam + dt * 1.15);
+      if (!pair.linked) continue;
+
+      if (pair.pulse < 1) {
+        pair.pulse = Math.min(1, pair.pulse + dt * 1.4);
+        continue;
+      }
+
+      // Only the correct paired state sends energy to charge the distant device
+      if (pair.id === state.targetPairId) {
+        if (pair.beam < 1) {
+          pair.beam = Math.min(1, pair.beam + dt * 1.0);
+          state.deviceState = "charging";
+          state.deviceCharge = pair.beam;
           if (pair.beam >= 1 && !pair.charged) {
             pair.charged = true;
-            spawnBurst(DISTANT_DEVICE.x, DISTANT_DEVICE.y, CFG.COLORS.phase0, 18, 220);
-            Audio.playGatePass(4);
+            state.deviceState = "powered";
+            state.deviceCharge = 1;
+            if (!state.devicePointsAwarded) {
+              state.devicePointsAwarded = true;
+              state.score += 200;
+              if (state.score > state.best) state.best = state.score;
+              updateHUD();
+              showFeedback("CORE POWERED · +200 PTS", "#4ade80", 2.8);
+            }
+            spawnBurst(DISTANT_DEVICE.x, DISTANT_DEVICE.y, CFG.COLORS.phase0, 26, 260);
+            Audio.playLevelComplete();
           }
         }
       }
-      if (pair.charged) chargedCount += 1;
     }
-    const targetCharge = chargedCount / PAIRED_NODES.length;
-    state.deviceCharge += (targetCharge - state.deviceCharge) * Math.min(1, dt * 4);
   }
 
   function spawnGate() {
@@ -825,34 +867,56 @@
   function drawDistantDevice() {
     const { x, y, baseRadius } = DISTANT_DEVICE;
     const t = state.time;
+    const ds = state.deviceState; // "inactive" | "charging" | "powered"
+    const charge = state.deviceCharge;
+    const spinSpeed = ds === "powered" ? 2.4 : ds === "charging" ? 1.5 : 0.35;
 
     ctx.save();
     ctx.translate(x, y);
 
+    // Distant energy spire
     const spireGrad = ctx.createLinearGradient(0, -160, 0, 340);
-    spireGrad.addColorStop(0, "rgba(168, 85, 247, 0.0)");
-    spireGrad.addColorStop(0.5, "rgba(168, 85, 247, 0.22)");
-    spireGrad.addColorStop(1, "rgba(34, 211, 238, 0.08)");
+    if (ds === "powered") {
+      spireGrad.addColorStop(0, "rgba(34, 211, 238, 0.05)");
+      spireGrad.addColorStop(0.5, "rgba(34, 211, 238, 0.42)");
+      spireGrad.addColorStop(1, "rgba(168, 85, 247, 0.2)");
+    } else if (ds === "charging") {
+      spireGrad.addColorStop(0, "rgba(168, 85, 247, 0.04)");
+      spireGrad.addColorStop(0.5, "rgba(168, 85, 247, 0.3)");
+      spireGrad.addColorStop(1, "rgba(34, 211, 238, 0.14)");
+    } else {
+      spireGrad.addColorStop(0, "rgba(148, 163, 184, 0)");
+      spireGrad.addColorStop(0.5, "rgba(148, 163, 184, 0.1)");
+      spireGrad.addColorStop(1, "rgba(148, 163, 184, 0.04)");
+    }
     ctx.fillStyle = spireGrad;
     ctx.fillRect(-10, -120, 20, 440);
 
+    // Outer rotating ring
     ctx.save();
-    ctx.rotate(t * 0.22);
-    ctx.strokeStyle = "rgba(168, 85, 247, 0.55)";
-    ctx.shadowColor = CFG.COLORS.phase1Glow;
-    ctx.shadowBlur = 22;
-    ctx.lineWidth = 3;
+    ctx.rotate(t * 0.22 * spinSpeed);
+    ctx.strokeStyle =
+      ds === "powered" ? "rgba(74, 222, 128, 0.85)" :
+      ds === "charging" ? "rgba(168, 85, 247, 0.8)" :
+      "rgba(148, 163, 184, 0.32)";
+    ctx.shadowColor = ds === "powered" ? "rgba(74, 222, 128, 0.6)" : CFG.COLORS.phase1Glow;
+    ctx.shadowBlur = ds === "inactive" ? 4 : 22;
+    ctx.lineWidth = ds === "powered" ? 4 : 3;
     ctx.setLineDash([28, 16]);
     ctx.beginPath();
     ctx.arc(0, 0, baseRadius + 24, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
 
+    // Inner counter-rotating ring
     ctx.save();
-    ctx.rotate(-t * 0.38);
-    ctx.strokeStyle = "rgba(34, 211, 238, 0.72)";
+    ctx.rotate(-t * 0.38 * spinSpeed);
+    ctx.strokeStyle =
+      ds === "powered" ? "rgba(34, 211, 238, 0.95)" :
+      ds === "charging" ? "rgba(34, 211, 238, 0.8)" :
+      "rgba(148, 163, 184, 0.28)";
     ctx.shadowColor = CFG.COLORS.phase0Glow;
-    ctx.shadowBlur = 18;
+    ctx.shadowBlur = ds === "inactive" ? 4 : 18;
     ctx.lineWidth = 2.5;
     ctx.setLineDash([18, 10]);
     ctx.beginPath();
@@ -860,22 +924,54 @@
     ctx.stroke();
     ctx.restore();
 
-    // Core glow (brightens as paired nodes charge the distant device)
-    const chargeBoost = state.deviceCharge;
-    const coreGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, 44 + chargeBoost * 18);
-    coreGrad.addColorStop(0, "#ffffff");
-    coreGrad.addColorStop(0.32, chargeBoost > 0.3 ? "rgba(34, 211, 238, 1)" : "rgba(34, 211, 238, 0.9)");
-    coreGrad.addColorStop(0.68, "rgba(168, 85, 247, 0.5)");
-    coreGrad.addColorStop(1, "rgba(168, 85, 247, 0)");
+    // Charge progress arc when charging or powered
+    if (charge > 0) {
+      ctx.save();
+      ctx.strokeStyle = ds === "powered" ? "#4ade80" : CFG.COLORS.phase0;
+      ctx.lineWidth = 5;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.arc(0, 0, baseRadius + 12, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * charge);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Core glow
+    const coreRadius = ds === "powered" ? 64 : ds === "charging" ? 44 + charge * 14 : 32;
+    const coreGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, coreRadius);
+    if (ds === "powered") {
+      coreGrad.addColorStop(0, "#ffffff");
+      coreGrad.addColorStop(0.35, "rgba(74, 222, 128, 0.95)");
+      coreGrad.addColorStop(0.7, "rgba(34, 211, 238, 0.5)");
+      coreGrad.addColorStop(1, "rgba(34, 211, 238, 0)");
+    } else if (ds === "charging") {
+      coreGrad.addColorStop(0, "#ffffff");
+      coreGrad.addColorStop(0.35, "rgba(34, 211, 238, 0.95)");
+      coreGrad.addColorStop(0.7, "rgba(168, 85, 247, 0.5)");
+      coreGrad.addColorStop(1, "rgba(168, 85, 247, 0)");
+    } else {
+      coreGrad.addColorStop(0, "rgba(226, 232, 240, 0.5)");
+      coreGrad.addColorStop(0.5, "rgba(100, 116, 139, 0.25)");
+      coreGrad.addColorStop(1, "rgba(100, 116, 139, 0)");
+    }
     ctx.fillStyle = coreGrad;
     ctx.beginPath();
-    ctx.arc(0, 0, 44 + chargeBoost * 18 + Math.sin(t * 2.5) * 3, 0, Math.PI * 2);
+    ctx.arc(0, 0, coreRadius + Math.sin(t * 3) * 3, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.font = "700 11px system-ui, sans-serif";
+    // Status readout
+    ctx.font = "800 12px system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillStyle = chargeBoost > 0 ? "rgba(34, 211, 238, 0.9)" : "rgba(226, 232, 240, 0.45)";
-    ctx.fillText(`CORE RELAY ${Math.round(chargeBoost * 100)}%`, 0, baseRadius + 46);
+    if (ds === "powered") {
+      ctx.fillStyle = "#4ade80";
+      ctx.fillText(`POWERED · N${state.targetPairId}`, 0, baseRadius + 46);
+    } else if (ds === "charging") {
+      ctx.fillStyle = CFG.COLORS.phase0;
+      ctx.fillText(`CHARGING ${Math.round(charge * 100)}%`, 0, baseRadius + 46);
+    } else {
+      ctx.fillStyle = "rgba(148, 163, 184, 0.78)";
+      ctx.fillText(`INACTIVE · NEED N${state.targetPairId}`, 0, baseRadius + 46);
+    }
     ctx.restore();
   }
 
@@ -1204,6 +1300,30 @@
     }
 
     ctx.restore();
+
+    // Floating feedback banner for correct/incorrect node choices
+    if (state.feedback.timer > 0) {
+      const alpha = Math.min(1, state.feedback.timer * 1.4);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = "800 16px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      const tw = ctx.measureText(state.feedback.text).width;
+      const bw = tw + 36;
+      const bx = (vpWidth - bw) / 2;
+      const by = 78;
+      ctx.fillStyle = "rgba(8, 12, 26, 0.88)";
+      ctx.strokeStyle = state.feedback.color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, 36, 10);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = state.feedback.color;
+      ctx.fillText(state.feedback.text, vpWidth / 2, by + 23);
+      ctx.restore();
+    }
+
     drawTransitionOverlay();
   }
 
