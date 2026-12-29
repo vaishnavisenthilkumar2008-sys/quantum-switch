@@ -55,6 +55,7 @@
   ];
 
   const DISTANT_DEVICE = { x: 980, y: 195, baseRadius: 72 };
+  const EXIT_PORTAL = { x: 1150, y: 492, w: 46, h: 74 };
   const FLOOR_Y = VH - 48;
 
   // Held input flags for smooth horizontal movement & jump
@@ -786,6 +787,20 @@
     updatePairedNodes(dt);
     updateTutorial(dt);
 
+    // Level 1 is a low-hazard guided room: reach the unlocked EXIT after powering the Core Relay
+    if (state.currentLevelIndex === 0) {
+      if (state.deviceState === "powered") {
+        const px = state.player.x;
+        const py = state.player.y;
+        const ex = EXIT_PORTAL.x;
+        const ey = EXIT_PORTAL.y - EXIT_PORTAL.h / 2;
+        if (Math.abs(px - ex) < EXIT_PORTAL.w * 0.7 && Math.abs(py - ey) < EXIT_PORTAL.h * 0.65) {
+          triggerLevelComplete();
+        }
+      }
+      return;
+    }
+
     const lvl = getLevel();
     state.speed = Math.min(lvl.maxSpeed, state.speed + lvl.speedAccel * dt);
 
@@ -1082,6 +1097,38 @@
     ctx.restore();
   }
 
+  function drawExitPortal() {
+    if (state.currentLevelIndex !== 0) return;
+    const unlocked = state.deviceState === "powered";
+    const { x, y, w, h } = EXIT_PORTAL;
+    const col = unlocked ? "#4ade80" : "rgba(148, 163, 184, 0.5)";
+    const pulse = unlocked ? 0.6 + 0.4 * Math.sin(state.time * 4.5) : 0.4;
+
+    ctx.save();
+    ctx.shadowColor = unlocked ? "rgba(74, 222, 128, 0.7)" : "transparent";
+    ctx.shadowBlur = unlocked ? 26 : 0;
+    ctx.fillStyle = unlocked ? `rgba(74, 222, 128, ${0.18 + 0.14 * pulse})` : "rgba(30, 41, 59, 0.55)";
+    ctx.strokeStyle = col;
+    ctx.lineWidth = unlocked ? 3 : 2;
+    ctx.beginPath();
+    ctx.roundRect(x - w / 2, y - h, w, h, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.shadowBlur = 0;
+    ctx.font = "800 11px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillStyle = unlocked ? "#4ade80" : "rgba(148, 163, 184, 0.85)";
+    ctx.fillText(unlocked ? "EXIT OPEN" : "EXIT LOCKED", x, y - h - 10);
+
+    if (!unlocked) {
+      ctx.font = "700 10px system-ui, sans-serif";
+      ctx.fillStyle = "rgba(148, 163, 184, 0.65)";
+      ctx.fillText(`POWER N${state.targetPairId}`, x, y - h - 24);
+    }
+    ctx.restore();
+  }
+
   function drawPairedNodes() {
     const t = state.time;
     for (const pair of PAIRED_NODES) {
@@ -1249,6 +1296,7 @@
 
     drawPlayerSpawn();
     drawPairedNodes();
+    drawExitPortal();
 
     for (const o of state.orbs) {
       const oy = railYs[o.rail] + Math.sin(o.bob) * 5;
