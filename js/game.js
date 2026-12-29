@@ -19,9 +19,39 @@
   ];
 
   const PAIRED_NODES = [
-    { a: { x: 170, y: 492, phase: 0 }, b: { x: 520, y: 322, phase: 1 } },
-    { a: { x: 710, y: 322, phase: 1 }, b: { x: 780, y: 492, phase: 0 } },
-    { a: { x: 990, y: 322, phase: 0 }, b: { x: 1100, y: 492, phase: 1 } },
+    {
+      id: 1,
+      a: { x: 170, y: 492, phase: 0 },
+      b: { x: 520, y: 322, phase: 1 },
+      aSelected: false,
+      bSelected: false,
+      linked: false,
+      pulse: 0,       // 0..1 energy traveling a <-> b
+      beam: 0,        // 0..1 energy traveling toward DISTANT_DEVICE
+      charged: false,
+    },
+    {
+      id: 2,
+      a: { x: 710, y: 322, phase: 1 },
+      b: { x: 780, y: 492, phase: 0 },
+      aSelected: false,
+      bSelected: false,
+      linked: false,
+      pulse: 0,
+      beam: 0,
+      charged: false,
+    },
+    {
+      id: 3,
+      a: { x: 990, y: 322, phase: 0 },
+      b: { x: 1100, y: 492, phase: 1 },
+      aSelected: false,
+      bSelected: false,
+      linked: false,
+      pulse: 0,
+      beam: 0,
+      charged: false,
+    },
   ];
 
   const DISTANT_DEVICE = { x: 980, y: 195, baseRadius: 72 };
@@ -117,6 +147,7 @@
     gridOffset: 0,
     shakeTime: 0,
     shakeMag: 0,
+    deviceCharge: 0,
     time: 0,
     lastFrame: 0,
     transition: {
@@ -275,9 +306,18 @@
     state.spawnTimer = 0.85;
     state.shakeTime = 0;
     state.shakeMag = 0;
+    state.deviceCharge = 0;
     state.gates = [];
     state.orbs = [];
     state.particles = [];
+    for (const pair of PAIRED_NODES) {
+      pair.aSelected = false;
+      pair.bSelected = false;
+      pair.linked = false;
+      pair.pulse = 0;
+      pair.beam = 0;
+      pair.charged = false;
+    }
 
     state.player.x = PLAYER_X;
     state.player.y = 492 - CFG.PLAYER.radius;
@@ -451,6 +491,78 @@
     p.onGround = landed;
   }
 
+  function activateNode(pair, which) {
+    if (pair.linked) return;
+    const node = pair[which];
+    if (which === "a") pair.aSelected = true;
+    else pair.bSelected = true;
+
+    Audio.playSwitch(node.phase);
+    spawnBurst(node.x, node.y - 10, phaseColor(node.phase), 12, 160);
+
+    // Form visible link when both nodes in the matching pair are selected
+    if (pair.aSelected && pair.bSelected) {
+      pair.linked = true;
+      pair.pulse = 0;
+      pair.beam = 0;
+      state.score += 50;
+      if (state.score > state.best) state.best = state.score;
+      Audio.playOrb();
+      spawnBurst(pair.a.x, pair.a.y - 10, phaseColor(pair.a.phase), 14, 200);
+      spawnBurst(pair.b.x, pair.b.y - 10, phaseColor(pair.b.phase), 14, 200);
+      updateHUD();
+    }
+  }
+
+  function tryActivateNearbyNode() {
+    if (state.mode !== "playing") return false;
+    const px = state.player.x;
+    const py = state.player.y;
+    const maxDist = 72;
+    let best = null;
+    let bestDist = maxDist;
+
+    for (const pair of PAIRED_NODES) {
+      if (pair.linked) continue;
+      for (const which of ["a", "b"]) {
+        if ((which === "a" && pair.aSelected) || (which === "b" && pair.bSelected)) continue;
+        const n = pair[which];
+        const d = Math.hypot(px - n.x, py - (n.y - 10));
+        if (d < bestDist) {
+          bestDist = d;
+          best = { pair, which };
+        }
+      }
+    }
+
+    if (best) {
+      activateNode(best.pair, best.which);
+      return true;
+    }
+    return false;
+  }
+
+  function updatePairedNodes(dt) {
+    let chargedCount = 0;
+    for (const pair of PAIRED_NODES) {
+      if (pair.linked) {
+        if (pair.pulse < 1) {
+          pair.pulse = Math.min(1, pair.pulse + dt * 1.4);
+        } else if (pair.beam < 1) {
+          pair.beam = Math.min(1, pair.beam + dt * 1.15);
+          if (pair.beam >= 1 && !pair.charged) {
+            pair.charged = true;
+            spawnBurst(DISTANT_DEVICE.x, DISTANT_DEVICE.y, CFG.COLORS.phase0, 18, 220);
+            Audio.playGatePass(4);
+          }
+        }
+      }
+      if (pair.charged) chargedCount += 1;
+    }
+    const targetCharge = chargedCount / PAIRED_NODES.length;
+    state.deviceCharge += (targetCharge - state.deviceCharge) * Math.min(1, dt * 4);
+  }
+
   function spawnGate() {
     const phase = Math.random() < 0.5 ? 0 : 1;
     const x = VW + 60;
@@ -582,6 +694,7 @@
     }
 
     updatePlayerPhysics(dt);
+    updatePairedNodes(dt);
 
     const lvl = getLevel();
     state.speed = Math.min(lvl.maxSpeed, state.speed + lvl.speedAccel * dt);
@@ -747,20 +860,22 @@
     ctx.stroke();
     ctx.restore();
 
-    const coreGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, 44);
+    // Core glow (brightens as paired nodes charge the distant device)
+    const chargeBoost = state.deviceCharge;
+    const coreGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, 44 + chargeBoost * 18);
     coreGrad.addColorStop(0, "#ffffff");
-    coreGrad.addColorStop(0.32, "rgba(34, 211, 238, 0.9)");
-    coreGrad.addColorStop(0.68, "rgba(168, 85, 247, 0.45)");
+    coreGrad.addColorStop(0.32, chargeBoost > 0.3 ? "rgba(34, 211, 238, 1)" : "rgba(34, 211, 238, 0.9)");
+    coreGrad.addColorStop(0.68, "rgba(168, 85, 247, 0.5)");
     coreGrad.addColorStop(1, "rgba(168, 85, 247, 0)");
     ctx.fillStyle = coreGrad;
     ctx.beginPath();
-    ctx.arc(0, 0, 44 + Math.sin(t * 2.5) * 3, 0, Math.PI * 2);
+    ctx.arc(0, 0, 44 + chargeBoost * 18 + Math.sin(t * 2.5) * 3, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.font = "700 11px system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillStyle = "rgba(226, 232, 240, 0.45)";
-    ctx.fillText("CORE RELAY", 0, baseRadius + 46);
+    ctx.fillStyle = chargeBoost > 0 ? "rgba(34, 211, 238, 0.9)" : "rgba(226, 232, 240, 0.45)";
+    ctx.fillText(`CORE RELAY ${Math.round(chargeBoost * 100)}%`, 0, baseRadius + 46);
     ctx.restore();
   }
 
@@ -830,35 +945,101 @@
       const midX = (a.x + b.x) * 0.5;
       const midY = (a.y + b.y) * 0.5 - 38;
 
+      // Energy arc connecting paired nodes (bright solid link when matched)
       ctx.save();
       const arcGrad = ctx.createLinearGradient(a.x, a.y, b.x, b.y);
       arcGrad.addColorStop(0, phaseColor(a.phase));
       arcGrad.addColorStop(1, phaseColor(b.phase));
       ctx.strokeStyle = arcGrad;
-      ctx.globalAlpha = 0.28 + 0.14 * Math.sin(t * 2.8 + a.x * 0.01);
-      ctx.lineWidth = 2;
-      ctx.setLineDash([8, 8]);
-      ctx.lineDashOffset = -t * 24;
+      if (pair.linked) {
+        ctx.globalAlpha = 0.92;
+        ctx.lineWidth = 4;
+        ctx.shadowColor = CFG.COLORS.phase0Glow;
+        ctx.shadowBlur = 18;
+      } else {
+        ctx.globalAlpha = 0.24 + 0.12 * Math.sin(t * 2.8 + a.x * 0.01);
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 8]);
+        ctx.lineDashOffset = -t * 24;
+      }
       ctx.beginPath();
       ctx.moveTo(a.x, a.y - 10);
       ctx.quadraticCurveTo(midX, midY, b.x, b.y - 10);
       ctx.stroke();
       ctx.restore();
 
-      for (const n of [a, b]) {
+      // Traveling energy pulse from a -> b along the quadratic curve
+      if (pair.linked && pair.pulse > 0 && pair.pulse < 1) {
+        const u = pair.pulse;
+        const inv = 1 - u;
+        const px = inv * inv * a.x + 2 * inv * u * midX + u * u * b.x;
+        const py = inv * inv * (a.y - 10) + 2 * inv * u * midY + u * u * (b.y - 10);
         ctx.save();
+        ctx.shadowColor = "#ffffff";
+        ctx.shadowBlur = 20;
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(px, py, 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Energy beam sent from the paired node toward the distant CORE RELAY device
+      if (pair.linked && pair.beam > 0) {
+        const endX = b.x + (DISTANT_DEVICE.x - b.x) * pair.beam;
+        const endY = (b.y - 10) + (DISTANT_DEVICE.y - (b.y - 10)) * pair.beam;
+        ctx.save();
+        const beamGrad = ctx.createLinearGradient(b.x, b.y - 10, DISTANT_DEVICE.x, DISTANT_DEVICE.y);
+        beamGrad.addColorStop(0, phaseColor(b.phase));
+        beamGrad.addColorStop(1, CFG.COLORS.phase0);
+        ctx.strokeStyle = beamGrad;
+        ctx.shadowColor = CFG.COLORS.phase0Glow;
+        ctx.shadowBlur = 18;
+        ctx.lineWidth = pair.charged ? 3.5 : 5;
+        ctx.globalAlpha = pair.charged ? 0.55 + 0.2 * Math.sin(t * 4) : 0.95;
+        ctx.beginPath();
+        ctx.moveTo(b.x, b.y - 10);
+        ctx.lineTo(endX, endY);
+        ctx.stroke();
+
+        if (!pair.charged) {
+          ctx.fillStyle = "#ffffff";
+          ctx.beginPath();
+          ctx.arc(endX, endY, 6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // Render both node pylons with pair ID & selection ring
+      for (const which of ["a", "b"]) {
+        const n = pair[which];
+        const selected = which === "a" ? pair.aSelected : pair.bSelected;
+        ctx.save();
+        if (selected || pair.linked) {
+          ctx.strokeStyle = phaseColor(n.phase);
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(n.x, n.y - 10, 15 + Math.sin(t * 5) * 2, 0, Math.PI * 2);
+          ctx.stroke();
+        }
         ctx.shadowColor = phaseGlow(n.phase);
-        ctx.shadowBlur = 16;
+        ctx.shadowBlur = selected || pair.linked ? 22 : 14;
         ctx.fillStyle = phaseColor(n.phase);
         ctx.beginPath();
-        ctx.arc(n.x, n.y - 10, 8, 0, Math.PI * 2);
+        ctx.arc(n.x, n.y - 10, selected || pair.linked ? 10 : 8, 0, Math.PI * 2);
         ctx.fill();
 
         ctx.shadowBlur = 0;
         ctx.fillStyle = "#ffffff";
         ctx.beginPath();
-        ctx.arc(n.x, n.y - 10, 3, 0, Math.PI * 2);
+        ctx.arc(n.x, n.y - 10, 3.5, 0, Math.PI * 2);
         ctx.fill();
+
+        ctx.font = "700 10px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillStyle = phaseColor(n.phase);
+        ctx.fillText(`N${pair.id}`, n.x, n.y - 26);
         ctx.restore();
       }
     }
@@ -1183,7 +1364,25 @@
   canvas.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     Audio.unlock();
-    if (state.mode === "playing") switchPhase();
+    if (state.mode !== "playing") return;
+
+    // Convert pointer to virtual arena coordinates to allow clicking directly on nodes
+    const rect = canvas.getBoundingClientRect();
+    const vx = (e.clientX - rect.left - viewOffsetX) / viewScale;
+    const vy = (e.clientY - rect.top - viewOffsetY) / viewScale;
+
+    for (const pair of PAIRED_NODES) {
+      if (pair.linked) continue;
+      for (const which of ["a", "b"]) {
+        if ((which === "a" && pair.aSelected) || (which === "b" && pair.bSelected)) continue;
+        const n = pair[which];
+        if (Math.hypot(vx - n.x, vy - (n.y - 10)) <= 32) {
+          activateNode(pair, which);
+          return;
+        }
+      }
+    }
+    switchPhase();
   });
 
   window.addEventListener("blur", () => {
@@ -1212,7 +1411,13 @@
     } else if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
       e.preventDefault();
       if (!e.repeat) jump();
-    } else if (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyQ" || e.code === "KeyE") {
+    } else if (e.code === "KeyE" || e.code === "Enter") {
+      e.preventDefault();
+      Audio.unlock();
+      if (state.mode === "playing" && !e.repeat) {
+        tryActivateNearbyNode();
+      }
+    } else if (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyQ") {
       e.preventDefault();
       Audio.unlock();
       if (state.mode === "playing" && !e.repeat) {
